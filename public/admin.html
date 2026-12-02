@@ -98,6 +98,10 @@ tr:hover td{background:#fafcff}
 .badge-yellow{background:#fffde7;color:var(--yellow)}
 .badge-accent{background:#e0f7fa;color:#00838f}
 .badge-orange{background:#fff3e0;color:#e65100}
+/* Half-day marker in the Time Logs table: larger and bolder so it is easy to spot at a glance */
+.tl-half{display:inline-block;font-size:14px;font-weight:800;padding:5px 13px;border-radius:20px;background:#ffe0b2;color:#bf360c;border:1.5px solid #fb8c00;letter-spacing:.2px;white-space:nowrap}
+.tl-half-pay{font-size:12px!important;font-weight:700!important;padding:3px 10px!important}
+.tl-half-sub{font-size:12px;font-weight:600;color:var(--muted);margin-top:3px}
 .badge-purple{background:#f3e5f5;color:#6a1b9a}
 .btn.bo{background:#fff;border:1.5px solid var(--navy);color:var(--navy)}.btn.bo:hover{background:#f0f4ff}
 
@@ -4878,10 +4882,10 @@ function fmtLateUndertime(lateMin,underMin){
   if(hasUnder)parts.push('<span style="color:var(--orange);font-weight:700;font-family:\'IBM Plex Mono\',monospace">UT -'+fmtDuration(underMin)+'</span>');
   return parts.join('<br>');
 }
-function leavePayTag(pay){
+function leavePayTag(pay,big){
   if(!pay)return'';
   var wp=pay==='With Pay';
-  return' <span class="badge '+(wp?'badge-green':'badge-red')+'" style="font-size:9px">'+(wp?'💰 With Pay':'🚫 Without Pay')+'</span>';
+  return' <span class="badge '+(wp?'badge-green':'badge-red')+(big?' tl-half-pay':'')+'" style="'+(big?'':'font-size:9px')+'">'+(wp?'💰 With Pay':'🚫 Without Pay')+'</span>';
 }
 function getApprovedLeaveOn(empId,dateStr){
   return leaveRecords.find(l=>l.empId==empId&&l.status==='Approved'&&dateStr>=l.from&&dateStr<=l.to)||null;
@@ -4979,7 +4983,7 @@ async function loadTimeLogs(){
       return'<tr style="background:#fff8e1">'
       +'<td><strong>'+r.emp_name+'</strong></td>'
       +'<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">'+fmtDate(r.log_date)+'</td>'
-      +'<td colspan="7" style="text-align:center"><span class="badge badge-orange">🌓 Half Day Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+'</span>'+leavePayTag(r._leavePay)+'</td>'
+      +'<td colspan="7" style="text-align:center"><span class="tl-half">🌓 Half Day Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+'</span>'+leavePayTag(r._leavePay,true)+'</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'</tr>';
@@ -5041,7 +5045,7 @@ async function loadTimeLogs(){
     +tlMerInCell(r)
     +tlCell(r.time_out,'var(--muted)')
     +(r._halfDayLeave
-        ?'<td style="text-align:center"><span class="badge badge-orange" style="font-size:10px">🌓 Half Day</span>'+leavePayTag(r._leavePay)+(half?'<div style="font-size:9px;color:var(--muted);margin-top:2px">'+(half==='PM'?'afternoon worked':'morning worked')+'</div>':'')+'<div style="margin-top:3px">'+fmtLateUndertime(lateMin,underMin)+'</div>'+fmtCoveredByOffset(lateCovered,underCovered)+(offsetApplied>0?'<br><span class="badge badge-purple" style="font-size:9px">⏱ -'+fmtDuration(offsetApplied)+' offset</span>':'')+'</td>'
+        ?'<td style="text-align:center"><span class="tl-half">🌓 Half Day</span><div style="margin-top:4px">'+leavePayTag(r._leavePay,true)+'</div>'+(half?'<div class="tl-half-sub">'+(half==='PM'?'afternoon worked':'morning worked')+'</div>':'')+'<div style="margin-top:3px">'+fmtLateUndertime(lateMin,underMin)+'</div>'+fmtCoveredByOffset(lateCovered,underCovered)+(offsetApplied>0?'<br><span class="badge badge-purple" style="font-size:9px">⏱ -'+fmtDuration(offsetApplied)+' offset</span>':'')+'</td>'
         :'<td style="text-align:center">'+fmtLateUndertime(lateMin,underMin)+fmtCoveredByOffset(lateCovered,underCovered)+(offsetApplied>0?'<br><span class="badge badge-purple" style="font-size:9px">⏱ -'+fmtDuration(offsetApplied)+' offset</span>':'')+'</td>')
     +mapBtn
     +editBtn
