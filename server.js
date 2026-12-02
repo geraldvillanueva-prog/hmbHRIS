@@ -77,7 +77,7 @@ const LABELS = {
   'POST /api/settings': 'Settings changed', 'POST /api/shifts': 'Shift created', 'PUT /api/shifts/:id': 'Shift changed', 'DELETE /api/shifts/:id': 'Shift deleted',
   'POST /api/backups': 'Database backup created', 'POST /api/thirteenth/:year': '13th month tracker created', 'DELETE /api/thirteenth/:year': '13th month tracker deleted',
   'PUT /api/thirteenth/:year/columns': '13th month payroll dates changed', 'POST /api/thirteenth/:year/employees': '13th month employees added', 'PUT /api/thirteenth/:year/bulk': '13th month amounts saved',
-  'PUT /api/thirteenth/rows/:id': '13th month row edited', 'DELETE /api/thirteenth/rows/:id': '13th month row removed',
+  'PUT /api/thirteenth/rows/:id': '13th month row edited', 'DELETE /api/thirteenth/rows/:id': '13th month row removed', 'PUT /api/thirteenth/rows/:id/sent': '13th month payslip emailed',
   'POST /api/performance': 'Evaluation saved', 'DELETE /api/performance/:id': 'Evaluation deleted', 'POST /api/disciplinary': 'Disciplinary record added',
   'PUT /api/disciplinary/:id': 'Disciplinary record changed', 'DELETE /api/disciplinary/:id': 'Disciplinary record deleted'
 };
@@ -2653,6 +2653,10 @@ db.exec(`
     UNIQUE(year, employee_id)
   );
 `);
+// Remembers when a 13th month payslip was emailed to the employee (added later, so migrate safely).
+for (const col of ['sent_at TEXT', 'sent_to TEXT']) {
+  try { db.exec('ALTER TABLE thirteenth_rows ADD COLUMN ' + col); } catch (e) { /* already there */ }
+}
 const TM_MAX_COLUMNS = 60;
 function tmYear(v) { const y = parseInt(v, 10); return Number.isInteger(y) && y >= 2000 && y <= 2100 ? y : null; }
 function tmJson(s, fallback) { try { const v = JSON.parse(s); return v && typeof v === 'object' ? v : fallback; } catch (e) { return fallback; } }
@@ -2696,7 +2700,7 @@ function tmLoadTracker(year) {
       id: r.id, employee_id: r.employee_id,
       name: e ? e.name : (r.name || ''), position: e ? (e.pos || '') : (r.position || ''),
       status: e ? (e.active === 0 ? 'RESIGNED' : 'ACTIVE') : (r.status || 'RESIGNED'),
-      inHris: !!e, amounts: tmJson(r.amounts_json, {})
+      inHris: !!e, amounts: tmJson(r.amounts_json, {}), sent_at: r.sent_at || null, sent_to: r.sent_to || null
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   return { year, exists: true, columns: tmJson(t.columns_json, []), rows };
@@ -2725,10 +2729,12 @@ function tmApplyAmounts(row, columnIds, changes) {
 
 // HRIS employee DETAILS only — name, position, status and whether they are in payroll — for
 // EVERYONE, including resigned employees (which /api/employees leaves out). Used to pick employees
-// for the tracker and to match names when importing. Never includes pay, contribution, bank or contact fields.
+// for the tracker, to match names when importing, and (email only) to send the 13th month payslip.
+// Never includes pay, contribution, bank or any other contact field.
 app.get('/api/thirteenth/employees', requireAdmin, (req, res) => {
-  res.json(db.prepare('SELECT id, name, pos, active, include_in_payroll FROM employees ORDER BY name').all().map(e => ({
-    id: e.id, name: e.name, position: e.pos || '', status: e.active === 0 ? 'RESIGNED' : 'ACTIVE', inPayroll: e.include_in_payroll !== 0
+  res.json(db.prepare('SELECT id, name, pos, active, include_in_payroll, email FROM employees ORDER BY name').all().map(e => ({
+    id: e.id, name: e.name, position: e.pos || '', status: e.active === 0 ? 'RESIGNED' : 'ACTIVE', inPayroll: e.include_in_payroll !== 0,
+    email: String(e.email || '').trim()
   })));
 });
 app.get('/api/thirteenth/years', requireAdmin, (req, res) => {
@@ -2835,6 +2841,14 @@ app.put('/api/thirteenth/rows/:id', requireAdmin, (req, res) => {
     db.prepare("UPDATE thirteenth_rows SET amounts_json = ?, updated_at = datetime('now') WHERE id = ?").run(JSON.stringify(amounts), row.id);
     res.json({ success: true, amounts });
   } catch (e) { res.status(400).json({ success: false, error: e.message }); }
+});
+// Called by the page after it emails a 13th month payslip, so the list can show who has been sent one.
+app.put('/api/thirteenth/rows/:id/sent', requireAdmin, (req, res) => {
+  const row = db.prepare('SELECT id FROM thirteenth_rows WHERE id = ?').get(req.params.id);
+  if (!row) return res.status(404).json({ success: false, error: 'Row not found.' });
+  const to = String((req.body && req.body.to) || '').trim().slice(0, 200);
+  db.prepare("UPDATE thirteenth_rows SET sent_at = datetime('now'), sent_to = ? WHERE id = ?").run(to, row.id);
+  res.json({ success: true });
 });
 app.delete('/api/thirteenth/rows/:id', requireAdmin, (req, res) => {
   db.prepare('DELETE FROM thirteenth_rows WHERE id = ?').run(req.params.id);

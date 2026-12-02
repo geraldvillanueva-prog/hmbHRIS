@@ -928,6 +928,7 @@ body.ro-mode input:disabled,body.ro-mode select:disabled,body.ro-mode textarea:d
         <div style="flex:1"></div>
         <button class="btn" onclick="tmOpenAddEmp()" style="align-self:flex-end">👥 Add employees</button>
         <button class="btn" onclick="tmOpenColumns()" style="align-self:flex-end">📅 Payroll dates</button>
+        <button class="btn" onclick="tmOpenSend()" style="align-self:flex-end">✉ Send payslips</button>
         <button class="btn" onclick="document.getElementById('tm-import-file').click()" style="align-self:flex-end">⬆ Import Excel</button>
         <input type="file" id="tm-import-file" accept=".xlsx,.xls" style="display:none" onchange="tmImportFile(event)">
         <button class="btn bp" onclick="tmExport()" style="align-self:flex-end">⬇ Export Excel</button>
@@ -985,6 +986,21 @@ body.ro-mode input:disabled,body.ro-mode select:disabled,body.ro-mode textarea:d
       <div id="tm-addemp-list" class="tm-pick"></div>
       <div id="tm-ae-err" class="tm-err" style="display:none"></div>
       <div class="row" style="margin-top:10px"><button class="btn bp" onclick="tmAddEmpSubmit()">Add selected (<span id="tm-ae-count">0</span>)</button><button class="btn" onclick="tmCloseModal('tm-addemp-modal')">Cancel</button></div>
+    </div>
+  </div>
+
+  <div id="tm-send-modal" class="modal-overlay" onclick="if(event.target.id==='tm-send-modal'&&!TMS.busy)tmCloseModal('tm-send-modal')">
+    <div class="modal-box" style="max-width:760px;max-height:90vh;overflow-y:auto">
+      <div class="modal-title"><span>✉ Send 13th month payslips</span><button class="modal-close" onclick="if(!TMS.busy)tmCloseModal('tm-send-modal')">✕</button></div>
+      <div class="infobox">Each employee gets <b>their own</b> email at the address saved in HRIS, showing their basic pay per payroll date, the total, and the 13th month (total ÷ 12). Only people with a valid email and an amount can be selected.</div>
+      <div class="row" style="align-items:center">
+        <button class="btn bs" onclick="tmSendPick('unsent')">Select all not yet sent</button>
+        <button class="btn bs" onclick="tmSendPick('all')">Select all</button>
+        <button class="btn bs" onclick="tmSendPick('none')">Clear</button>
+      </div>
+      <div id="tm-send-list" class="tm-pick"></div>
+      <div id="tm-send-err" class="tm-err" style="display:none"></div>
+      <div class="row" style="margin-top:10px"><button class="btn bp" id="tm-send-go" onclick="tmSendRun()">Send</button><button class="btn" onclick="if(!TMS.busy)tmCloseModal('tm-send-modal')">Close</button></div>
     </div>
   </div>
 
@@ -7020,7 +7036,7 @@ async function tmLoad(){
 function tmRender(){
   var body=document.getElementById('tm-body'),t=TM.tracker;
   if(!t||!t.exists){
-    body.innerHTML='<div class="empty">No 13th month tracker for '+TM.year+' yet.<br><br><button class="btn bp" onclick="tmOpenCreate()">＋ Create the '+TM.year+' tracker</button></div>';
+    body.innerHTML='<div class="empty">No 13th month tracker for '+TM.year+' yet.<br><br><button class="btn bp" onclick="tmOpenCreate()">＋ Create the '+TM.year+' tracker</button> <button class="btn" onclick="document.getElementById(\'tm-import-file\').click()">⬆ Import from Excel</button></div>';
     return;
   }
   var tabs=[['tracker','Tracker'],['combined','Combined Summary'],['person','Per-Employee Summary']];
@@ -7088,7 +7104,7 @@ function tmPersonHtml(){
   var total=tmRowTotal(cur);
   var h='<div class="tm-sum"><div class="row no-print" style="align-items:flex-end"><div class="f"><label>Employee</label><select onchange="tmPeChange(this.value)">'
     +rows.map(function(r){return '<option value="'+r.id+'"'+(r.id===cur.id?' selected':'')+'>'+tmEsc(r.name)+(r.status==='RESIGNED'?' (resigned)':'')+'</option>';}).join('')
-    +'</select></div><button class="btn" onclick="tmPrint()">🖨 Print</button></div>'
+    +'</select></div><button class="btn" onclick="tmPrint()">🖨 Print</button><button class="btn" onclick="tmSendSingle('+cur.id+')">✉ Email payslip</button></div>'
     +'<div style="margin:6px 0 10px"><b>'+tmEsc(cur.name)+'</b> · '+tmEsc(cur.position)+' · '+tmStatusBadge(cur)+'</div>'
     +'<table><thead><tr><th>Payroll date</th><th style="text-align:right">Basic pay</th></tr></thead><tbody>';
   TM.tracker.columns.forEach(function(c){var v=cur.amounts[c.id];h+='<tr><td>'+tmEsc(c.label)+'</td><td class="tm-num">'+(typeof v==='number'?tmFmt(v):'—')+'</td></tr>';});
@@ -7437,13 +7453,18 @@ function tmParseSheet(ws){
     });
     rows.push({name:name,amounts:amounts});
   }
-  return {cols:cols,rows:rows};
+  // Leftover headers with no amounts under them (old/blank dates) are not worth importing.
+  var used={};rows.forEach(function(rw){Object.keys(rw.amounts).forEach(function(k){used[k]=1;});});
+  var remap={},kept=[],skippedCols=0;
+  cols.forEach(function(col,i){if(used[i]){remap[i]=kept.length;kept.push(col);}else skippedCols++;});
+  rows.forEach(function(rw){var a={};Object.keys(rw.amounts).forEach(function(k){a[remap[k]]=rw.amounts[k];});rw.amounts=a;});
+  return {cols:kept,rows:rows,skippedCols:skippedCols};
 }
 function tmImportFile(ev){
   var f=ev.target.files&&ev.target.files[0];ev.target.value='';
   if(!f)return;
   if(typeof XLSX==='undefined'){alert('The Excel library has not loaded yet — please try again in a moment.');return;}
-  if(!TM.tracker||!TM.tracker.exists){alert('Create the '+TM.year+' tracker first, then import into it.');return;}
+  var willCreate=!TM.tracker||!TM.tracker.exists;
   var rd=new FileReader();
   rd.onload=async function(){
     var wb;try{wb=XLSX.read(new Uint8Array(rd.result),{type:'array',cellNF:true});}catch(e){alert('That file could not be read as an Excel workbook.');return;}
@@ -7453,9 +7474,14 @@ function tmImportFile(ev){
     await tmLoadHris();
     var byNorm={},byTok={};
     TM.hris.forEach(function(e){byNorm[tmNorm(e.name)]=e;byTok[tmTokens(e.name)]=e;});
-    var matched=[],unmatched=[];
-    p.rows.forEach(function(r){var e=byNorm[tmNorm(r.name)]||byTok[tmTokens(r.name)];if(e)matched.push({emp:e,amounts:r.amounts});else unmatched.push(r.name);});
-    TM.imp={file:f.name,sheet:name,cols:p.cols,matched:matched,unmatched:unmatched};
+    var matched=[],unmatched=[],dupes=[],seen={};
+    p.rows.forEach(function(r){
+      var e=byNorm[tmNorm(r.name)]||byTok[tmTokens(r.name)];
+      if(!e){unmatched.push(r.name);return;}
+      if(seen[e.id]){dupes.push(r.name);return;}      // same person listed twice: the first row wins
+      seen[e.id]=1;matched.push({emp:e,amounts:r.amounts});
+    });
+    TM.imp={file:f.name,sheet:name,cols:p.cols,matched:matched,unmatched:unmatched,dupes:dupes,skippedCols:p.skippedCols||0,createFirst:willCreate};
     tmImportPreview();
   };
   rd.readAsArrayBuffer(f);
@@ -7465,7 +7491,7 @@ function tmImportFile(ev){
 // ("imp") it came from, so re-sorting by date cannot scramble the mapping.
 function tmImportPlan(){
   var imp=TM.imp,added=0;
-  var final=TM.tracker.columns.map(function(c){return {id:c.id,date:c.date,label:c.label,imp:null};});
+  var final=((TM.tracker&&TM.tracker.exists&&TM.tracker.columns)||[]).map(function(c){return {id:c.id,date:c.date,label:c.label,imp:null};});
   imp.cols.forEach(function(ic,i){
     var hit=final.findIndex(function(c){
       return c.id&&c.imp===null&&(ic.date?c.date===ic.date:(c.label||'').toLowerCase()===(ic.label||'').toLowerCase());
@@ -7483,6 +7509,9 @@ function tmImportPreview(){
     +'<div class="mc"><div class="ml">Amounts to import</div><div class="mv">'+cells+'</div></div>'
     +'<div class="mc"><div class="ml">Payroll dates in file</div><div class="mv">'+imp.cols.length+'</div></div>'
     +'<div class="mc"><div class="ml">New dates to add</div><div class="mv">'+plan.added+'</div></div></div>';
+  if(imp.createFirst)h+='<div class="tm-note">There is no '+TM.year+' tracker yet. Importing will <b>create it</b> from this file.</div>';
+  if(imp.skippedCols)h+='<div class="tm-note">'+imp.skippedCols+' column'+(imp.skippedCols===1?'':'s')+' with no amounts (blank or old dates) will be ignored.</div>';
+  if(imp.dupes&&imp.dupes.length)h+='<div class="tm-err"><b>Listed more than once — only the first row is used:</b><br>'+imp.dupes.map(tmEsc).join('<br>')+'</div>';
   if(plan.added)h+='<div class="tm-note">New payroll dates found in the file will be added to the '+TM.year+' tracker: '+plan.final.filter(function(c){return !c.id;}).map(function(c){return tmEsc(c.label);}).join(', ')+'.</div>';
   if(imp.unmatched.length)h+='<div class="tm-err"><b>'+imp.unmatched.length+' name'+(imp.unmatched.length===1?'':'s')+' in the file did not match anyone in HRIS and will be skipped:</b><br>'+imp.unmatched.map(tmEsc).join('<br>')+'</div>';
   h+='<div class="tm-note">Amounts in the file replace amounts already in the same cells. Blank cells in the file leave existing amounts alone. Employees found in HRIS but not yet listed are added.</div>';
@@ -7495,6 +7524,11 @@ async function tmImportApply(){
   var imp=TM.imp;if(!imp)return;
   var go=document.getElementById('tm-import-go');go.disabled=true;tmShowErr('tm-import-err','');
   await tmFlush();
+  if(imp.createFirst){
+    var rn=await api('POST','/api/thirteenth/'+TM.year,{columns:[],include:'none'});
+    if(!rn||!rn.success){tmShowErr('tm-import-err',(rn&&rn.error)||'Could not create the '+TM.year+' tracker.');go.disabled=false;return;}
+    TM.tracker=rn.tracker;if(TM.years.indexOf(TM.year)<0)TM.years.push(TM.year);imp.createFirst=false;
+  }
   var plan=tmImportPlan(),final=plan.final,colIds;
   if(plan.added){
     if(final.every(function(c){return c.date;}))final.sort(function(a,b){return a.date<b.date?-1:a.date>b.date?1:0;});   // keep date order
@@ -7514,6 +7548,96 @@ async function tmImportApply(){
   TM.imp=null;await tmLoad();
   tmSetState('ok','✓ Imported '+n+' amount'+(n===1?'':'s')+' for '+rb.updated+' employee'+(rb.updated===1?'':'s')+(rb.created?' ('+rb.created+' newly listed)':'')+'.');
 }
+// ── Email each employee their 13th month payslip ─────────────────────────────────────
+var TMS={sel:{},busy:false,status:{}};
+function tmEmailOf(r){var h=(TM.hris||[]).find(function(e){return e.id===r.employee_id;});return h&&h.email?String(h.email).trim():'';}
+function tmEmailOk(em){return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em||'');}
+function tmCanSend(r){return tmEmailOk(tmEmailOf(r))&&tmRowTotal(r)>0;}
+function tmSlipParams(r,email){
+  var total=tmRowTotal(r),th=tm13(total),yr=TM.year;
+  var lines=[];TM.tracker.columns.forEach(function(c){var v=r.amounts[c.id];if(typeof v==='number')lines.push(c.label+': ₱'+fp(v));});
+  var calc='Total basic pay ₱'+fp(total)+' ÷ 12 months = 13th month pay ₱'+fp(th);
+  var notes='13TH MONTH PAY '+yr+' — '+calc+'. Basic pay received per payroll date: '+lines.join(' • ');
+  var message='13TH MONTH PAY '+yr+'\n'+(setup.name||'')+'\n\nEmployee: '+r.name+'\nPosition: '+(r.position||'')+'\n\nBasic pay received per payroll date:\n'+lines.join('\n')+'\n\n'+calc.replace(' = ','\n= ');
+  var D='-';
+  return {to_email:email,to_name:r.name,subject:'13th Month Pay '+yr+' - '+r.name,message:message,
+    name:r.name,position:r.position||'',bank_acc:'',cut_off:'13th Month Pay '+yr,payroll_date:'',start_date:'',
+    semi_monthly_basic_pay:D,daily_rate:D,no_of_days_worked:D,basic_pay:fp(total),deminimis:D,other_additionals:D,
+    reg_overtime:D,regular_restday:D,regular_restday_hrs:'',rdot:D,rdot_hrs:'',holiday_pay:D,leave_w_pay:D,commission:D,
+    total_earnings:'₱'+fp(th),sss:D,phic:D,hdmf:D,total_contribution:D,other_deductions:D,wht_tax:D,late_undertime:D,
+    total_deductions:D,net_pay:'₱'+fp(th),notes:notes,
+    prep_name:setup.prep,appr_name:setup.appr,prep_sig:setup.prepSig||'',appr_sig:setup.apprSig||''};
+}
+function tmEmailReady(){
+  if(typeof emailjs==='undefined'||!emailCfg.svc||!emailCfg.tpl||!emailCfg.key){alert('Email sending is not set up. Fill in the EmailJS settings first (Settings).');return false;}
+  return true;
+}
+// Sends one payslip and records it. Returns '' on success, otherwise the reason it failed.
+async function tmSendRow(r){
+  var email=tmEmailOf(r);
+  if(!tmEmailOk(email))return 'No valid email in HRIS';
+  if(!(tmRowTotal(r)>0))return 'No amounts to report';
+  try{await emailjs.send(emailCfg.svc,emailCfg.tpl,tmSlipParams(r,email));}
+  catch(err){return 'Email failed: '+((err&&(err.text||err.message))||err);}
+  try{await api('PUT','/api/thirteenth/rows/'+r.id+'/sent',{to:email});}catch(e){}
+  r.sent_at=new Date().toISOString();r.sent_to=email;
+  return '';
+}
+async function tmOpenSend(){
+  if(!TM.tracker||!TM.tracker.exists){alert('Create the '+TM.year+' tracker first.');return;}
+  await tmFlush();await tmLoadHris();
+  TMS.status={};tmShowErr('tm-send-err','');tmSendPick('unsent');
+  document.getElementById('tm-send-modal').classList.add('open');
+}
+function tmSendPick(mode){
+  TMS.sel={};
+  tmRows().forEach(function(r){if(!tmCanSend(r))return;if(mode==='all'||(mode==='unsent'&&!r.sent_at))TMS.sel[r.id]=1;});
+  tmSendRender();
+}
+function tmSendToggle(id,on){if(on)TMS.sel[id]=1;else delete TMS.sel[id];tmSendRender();}
+function tmSendRender(){
+  var rows=tmRows(),n=0;
+  var h='<table><thead><tr><th></th><th>Employee</th><th>Email (from HRIS)</th><th style="text-align:right">13th month</th><th>Status</th></tr></thead><tbody>';
+  rows.forEach(function(r){
+    var em=tmEmailOf(r),ok=tmCanSend(r),on=!!TMS.sel[r.id];if(on)n++;
+    var st=TMS.status[r.id];
+    if(!st)st=r.sent_at?'<span style="color:var(--success,#2e7d32)">✓ Sent '+tmEsc(String(r.sent_at).slice(0,10))+'</span>':'';
+    if(!ok&&!TMS.status[r.id])st='<span style="color:var(--danger,#c62828)">'+(tmEmailOk(em)?'No amounts':'No valid email')+'</span>';
+    h+='<tr><td><input type="checkbox" '+(ok?'':'disabled ')+(on?'checked ':'')+'onchange="tmSendToggle('+r.id+',this.checked)"></td>'
+      +'<td>'+tmEsc(r.name)+(r.status==='RESIGNED'?' <span style="color:var(--muted)">(resigned)</span>':'')+'</td>'
+      +'<td>'+(em?tmEsc(em):'—')+'</td><td class="tm-num">'+tmMoney(tm13(tmRowTotal(r)))+'</td><td>'+st+'</td></tr>';
+  });
+  document.getElementById('tm-send-list').innerHTML=h+'</tbody></table>';
+  var go=document.getElementById('tm-send-go');go.textContent='Send ('+n+')';go.disabled=TMS.busy||!n;
+}
+async function tmSendRun(){
+  var rows=tmRows().filter(function(r){return TMS.sel[r.id]&&tmCanSend(r);});
+  if(!rows.length||TMS.busy||!tmEmailReady())return;
+  if(!confirm('Email the 13th month payslip to '+rows.length+' employee'+(rows.length===1?'':'s')+'?\n\nEach person receives only their own.'))return;
+  TMS.busy=true;var ok=0,bad=0;
+  for(var i=0;i<rows.length;i++){
+    var r=rows[i];TMS.status[r.id]='Sending…';tmSendRender();
+    var err=await tmSendRow(r);
+    if(err){bad++;TMS.status[r.id]='<span style="color:var(--danger,#c62828)">'+tmEsc(err)+'</span>';}
+    else{ok++;delete TMS.status[r.id];delete TMS.sel[r.id];}
+    tmSendRender();
+    await new Promise(function(res){setTimeout(res,400);});
+  }
+  TMS.busy=false;tmSendRender();
+  tmShowErr('tm-send-err',bad?bad+' could not be sent (see the Status column). '+ok+' sent.':'');
+  tmSetState(bad?'':'ok','✓ Sent '+ok+' payslip'+(ok===1?'':'s')+(bad?', '+bad+' failed':'')+'.');
+}
+async function tmSendSingle(rowId){
+  var r=tmRowById(rowId);if(!r||!tmEmailReady())return;
+  await tmFlush();await tmLoadHris();
+  var em=tmEmailOf(r);
+  if(!tmEmailOk(em)){alert(r.name+' has no valid email saved in HRIS.');return;}
+  if(!(tmRowTotal(r)>0)){alert('There are no amounts for '+r.name+' yet.');return;}
+  if(!confirm('Email the 13th month payslip ('+tmMoney(tm13(tmRowTotal(r)))+') to '+r.name+' at '+em+'?'))return;
+  var err=await tmSendRow(r);
+  if(err)alert(err);else tmSetState('ok','✓ Payslip sent to '+em+'.');
+}
+
 </script>
 <script>
 /* ════════════ Available VL / SL credit shown on the File a Leave form ════════════ */
@@ -7666,9 +7790,9 @@ async function bkNow(){
      • any write that still slipped through is stopped before it is sent, with a clear message.
    RO_WRITERS is generated by analysing this page's own code: every function that makes a
    POST/PUT/PATCH/DELETE request, plus every function that calls one. */
-var RO_WRITERS = new Set(["addDisc", "addEmp", "addPerf", "addShift", "addSubordinate", "annDelete", "annDeleteAtt", "annSave", "annToggleVisibility", "applChangeStatus", "applDeleteRow", "applSupabaseDelete", "applSupabasePatch", "applyImportedPayroll", "approveEvr", "assignShift", "assignShiftDayOverride", "bkNow", "clearSig", "createUser", "deactivateEmp", "deleteChecklistForEmployee", "deleteDisc", "deleteEvrSubmission", "deleteHoliday", "deleteLeave", "deleteOffset", "deletePayrollEmp", "deletePayrollPeriod", "deletePerf", "deleteShift", "deleteUser", "doLogout", "genBirthdays", "genEarlyBird", "importCommissionExcel", "importData", "loadSigFile", "mgmtApproveAllSlips", "mgmtApproveOnly", "mgmtSendCommission", "mgmtSendOne", "mgmtUpdateLeave", "reactivateEmp", "rejectEvr", "removeEmp", "removeShiftAssign", "removeShiftDayOverride", "removeSubordinate", "resetPassword", "resolveDisc", "saveBenefitType", "saveCommissionWeek", "saveCommissions", "saveEditEmp", "saveEditTimeLog", "saveEmail", "saveHolidayForm", "saveHolidays", "saveLeaveForm", "saveLocPolicy", "saveOfficeLocation", "saveOffsetForm", "saveOffsets", "savePayrollAtt", "saveSetup", "sendAll", "sendAllWeeklyCommissions", "sendCommission", "sendOne", "sendWeeklyCommission", "setAdminPermission", "startChecklist", "switchTeamRole", "tmAddEmpSubmit", "tmCellChange", "tmColsSave", "tmCreate", "tmFlush", "tmImportApply", "tmPaste", "tmQueueSave", "tmRemoveRow", "toggleBenefitTypeStatus", "toggleChecklistItem", "updateLeaveStatus"]);
+var RO_WRITERS = new Set(["addDisc", "addEmp", "addPerf", "addShift", "addSubordinate", "annDelete", "annDeleteAtt", "annSave", "annToggleVisibility", "applChangeStatus", "applDeleteRow", "applSupabaseDelete", "applSupabasePatch", "applyImportedPayroll", "approveEvr", "assignShift", "assignShiftDayOverride", "bkNow", "clearSig", "createUser", "deactivateEmp", "deleteChecklistForEmployee", "deleteDisc", "deleteEvrSubmission", "deleteHoliday", "deleteLeave", "deleteOffset", "deletePayrollEmp", "deletePayrollPeriod", "deletePerf", "deleteShift", "deleteUser", "doLogout", "genBirthdays", "genEarlyBird", "importCommissionExcel", "importData", "loadSigFile", "mgmtApproveAllSlips", "mgmtApproveOnly", "mgmtSendCommission", "mgmtSendOne", "mgmtUpdateLeave", "reactivateEmp", "rejectEvr", "removeEmp", "removeShiftAssign", "removeShiftDayOverride", "removeSubordinate", "resetPassword", "resolveDisc", "saveBenefitType", "saveCommissionWeek", "saveCommissions", "saveEditEmp", "saveEditTimeLog", "saveEmail", "saveHolidayForm", "saveHolidays", "saveLeaveForm", "saveLocPolicy", "saveOfficeLocation", "saveOffsetForm", "saveOffsets", "savePayrollAtt", "saveSetup", "sendAll", "sendAllWeeklyCommissions", "sendCommission", "sendOne", "sendWeeklyCommission", "setAdminPermission", "startChecklist", "switchTeamRole", "tmAddEmpSubmit", "tmCellChange", "tmColsSave", "tmCreate", "tmFlush", "tmImportApply", "tmOpenSend", "tmPaste", "tmQueueSave", "tmRemoveRow", "tmSendRow", "tmSendRun", "tmSendSingle", "toggleBenefitTypeStatus", "toggleChecklistItem", "updateLeaveStatus"]);
 // Start an edit but don't write by themselves (they just load a form), or import a file:
-var RO_HIDE_EXTRA = new Set(['tmOpenCreate','tmOpenColumns','tmOpenAddEmp','tmImportFile','annEdit','annCancelEdit','editHoliday','cancelHolidayEdit','editLeave','cancelLeaveEdit','editOffset','cancelOffsetEdit','importPayrollExcel']);
+var RO_HIDE_EXTRA = new Set(['tmOpenSend','tmSendSingle','tmOpenCreate','tmOpenColumns','tmOpenAddEmp','tmImportFile','annEdit','annCancelEdit','editHoliday','cancelHolidayEdit','editLeave','cancelLeaveEdit','editOffset','cancelOffsetEdit','importPayrollExcel']);
 // Open a detail pop-up that is still worth viewing: kept, relabelled "View", fields locked.
 var RO_VIEW_OPENERS = new Set(['openEditEmp','openEditTimeLog','openEvrReviewModal','openLocEdit','openBenefitTypeModal']);
 // Sub-tabs (group:name) that only lead to an add/entry form

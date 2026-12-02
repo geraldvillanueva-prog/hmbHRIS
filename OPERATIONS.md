@@ -49,6 +49,53 @@ It lists, per employee, the Approved + With-Pay VL/SL leaves in that period and 
 
 **Tests:** `tests/leave_matrix_test.js` runs 800 random operations and checks after every step that each balance = starting balance − days of currently Approved leaves; `tests/leave_policy_migration_test.js` checks the one-time change.
 
+## 1c. Checking a time log that looks wrong
+
+```bash
+cd /var/www/html
+node scripts/timelog-diagnose.js --employee "gerald villanueva" --from 2026-11-01 --to 2026-11-15     # or: --id 12
+```
+Read-only. For every day it prints what the Time Logs screen shows (same shift lookup, same late/undertime maths, same Absent/Leave/Holiday/Rest-day rules) and, under any day that may look inaccurate, **the reason**:
+
+| Reason | What it means |
+|---|---|
+| `MULTIPLE_ROWS` | Two or more rows exist for the day. The screen shows only the newest and **hides the others**, so its times may not match what he really did. The hidden rows are listed. |
+| `NO_TIME_OUT` / `NO_TIME_IN` | He never clocked out (or the row has no time-in), so undertime/lateness can't be worked out. |
+| `OUT_BEFORE_IN`, `PUNCH_ORDER` | Times are in the wrong order — usually a wrong AM/PM in a manual edit. |
+| `LUNCH_OPEN`, `MERIENDA_OPEN`, `MERIENDA_OVER` | A break was started but not ended, or merienda ran past 30 minutes. |
+| `DEFAULT_SHIFT` | **No shift is assigned**, so everything is measured against 08:00–17:00. Assign the shift in Shift Management. |
+| `OVERRIDE_DAY` | A weekday override applies (e.g. every Monday is a different shift). |
+| `OFF_SHIFT` | A punch more than 2 hours before the shift starts. |
+| `ABSENT` | No punch and no **Approved** leave on a working day (a Pending leave does not count). |
+| `LEAVE_AND_PUNCH` | An Approved leave covers the day but he also punched; the screen shows the punch, not the leave. For a **half-day** leave the screen shows a "Half Day" badge **and** the late/undertime for the half she worked. |
+| `REST_DAY_PUNCH`, `HOLIDAY_PUNCH` | Worked on a Saturday/Sunday or a holiday. |
+| `OFFSET_APPLIED` | An offset (filed on the Offsets screen) exists for that day. **The screen takes an offset off Late first, then off Undertime**, and shows only what is left plus a purple "⏱ −N offset" badge — so a day can show no Late at all, only Undertime and the badge. The report prints the raw late/undertime, the offset, and the result. |
+| `OFFSET_UNUSED` | An offset is filed for a day with no punch, so it does nothing. |
+| `EDITED_AFTER_INSTALL` | Someone edited that row (name and time shown). The audit log records who and when, not the old and new times. |
+
+**Half-day leave is recognised however the list is viewed.** With both From and To dates set, the Time Logs screen also shows On Leave / Holiday / Absent / Rest-day rows; without dates it is a plain list of punches. Half-day leave now applies in both views (before, the plain list ignored it and showed a full day's undertime, e.g. `Late +20m  UT -4h 30m`).
+
+**Offsets and what the screen shows.** An offset is taken off Late first, then Undertime, so the figures can be smaller than what really happened. The Late/Undertime cell now also says what the offset covered — e.g. `UT -15m` · `Covered by offset: late 24m · UT 36m` · `⏱ -1h offset` — so a covered Late stays visible. The figures used for totals and the CSV are unchanged. (`tests/gelwina_real_data_test.py` uses a real employee's records.)
+
+**Half-day leave and lateness.** On a day with an Approved half-day leave, only one half of the shift is expected. The leave record does not say which half, so the screen (and this report) reads it from the punches: punched in at/after the break (12:00) → afternoon worked, **late counts from the end of the break (1:00 PM)**; clocked out by the end of the break → morning worked, **undertime counts from the start of the break (12:00)**; anything else (she worked the whole shift) is measured as a normal day. The same rule feeds the Time Logs screen, the CSV export and the offset balance panel (before, the CSV and the panel used full-day figures for these days). `tests/halfday_rule_test.js` and `tests/halfday_ui_test.py` cover it.
+
+Manual edits made **before** the audit log was installed leave no trace in the record itself. `tests/timelog_rules_match_test.js` proves the report's late/undertime equal the screen's on 20,000 random cases.
+
+## 1e. Switching an account between Supervisor and Employee
+
+Admin → **User Accounts**. A supervisor row has **⬇ Make employee**; an employee row has **⬆ Make supervisor** (full admins only; nobody can change their own role; management, HR-intern and admin accounts are not switchable here — admins keep their separate "Make read-only / Allow editing" button).
+* **Takes effect immediately**, even if the person is signed in: the server re-checks every signed-in person's role against the database on each request (before, only admins were re-checked, so a demoted supervisor could keep approving leave until their session expired, and a deleted employee/supervisor account kept working). On their next page refresh they land in the right portal (Supervisor ⇄ Employee).
+* **Demoting a supervisor:** the confirm box shows how many staff are assigned to them, how many of those would have **no other supervisor**, and how many of their **leave requests are pending** (an admin must then approve those, in the Leave Tracker). Their **team list is kept**, so making them a supervisor again brings the team back without re-assigning.
+* **Promoting an employee:** after you confirm, the "Subordinates" panel opens so you can assign their team (a supervisor with no team can approve nothing).
+* Every switch is in the Audit Log ("User role changed", with the staff/pending-leave numbers); refused attempts are logged as REFUSED. `tests/team_role_api_test.js` and `tests/team_role_ui_test.py` cover it. **Restarting the server signs everyone out** (sessions are kept in memory), so deploy outside busy hours.
+
+## 1d. Org Chart
+
+Admin → **Org Chart** shows the reporting lines as a **chart** (boxes joined by lines, top person dark) or as the original indented **list** (buttons at the top). It is built from each active employee's **Immediate Superior** field on the 201 file, matched to another active employee's name (not case-sensitive; extra spaces are ignored).
+* **Chart tools:** click "N reports ▾" on a box to hide/show that team; **Expand all / Collapse all**; **− / + / Fit** zoom (Fit shrinks a wide chart to the screen width); **Print** prints only the chart. A very wide chart scrolls inside its own box instead of stretching the page.
+* **Problems are shown, not hidden:** people who have no team and no matching superior are listed under **"Not placed under anyone"** with the reason (no superior set / superior name not found or no longer active / lists themselves). Two people who report to each other (a loop) are drawn with a "Reporting loop" warning (the old screen dropped them entirely).
+* Names are escaped (HTML typed into a name is shown as text). `tests/orgchart_ui_test.py` covers it.
+
 ## 2. Files and where they go (repo layout)
 
 ```
@@ -204,3 +251,11 @@ It checks the backup first, shows employee/audit counts for both, asks to confir
 | `ALERT_WEBHOOK_URL` | — | Teams/Slack incoming webhook for failed backups & uptime alerts |
 | `APP_VERSION` | git short hash | Version shown in `/healthz`, the log and the screen |
 | `HRIS_DISABLE_BACKUPS` | — | `1` switches the nightly backup off (tests only) |
+
+## 1f. 13th Month Pay — emailing payslips
+- **✉ Send payslips** (top bar of the 13th Month Pay page) lists the employees shown by the current *Show* filter, with the email saved in HRIS, their 13th month amount and whether a payslip was already sent. Tick who to send to and press **Send**. The per-employee view also has **✉ Email payslip** for one person.
+- Each person gets only their own email: basic pay per payroll date, total basic pay, ÷ 12 = 13th month. It reuses the existing EmailJS payslip template (Total Earnings and Net Pay show the 13th month amount; the breakdown is in the Notes line).
+- People with no valid email in HRIS, or no amounts, cannot be selected. A failed send is shown in the Status column and is not marked as sent, so it can be retried. "Select all not yet sent" avoids duplicates.
+- Sent date/address is stored on the tracker row (`sent_at`, `sent_to`) and every send is in the Audit Log ("13th month payslip emailed"). Read-only admins cannot send.
+- Deploy: replace `server.js` (adds the two columns automatically) and `public/admin.html`, then restart.
+- Tests: `tests/thirteenth_send_api_test.js`, `tests/thirteenth_send_ui_test.py`.
