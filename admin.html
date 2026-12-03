@@ -4852,7 +4852,10 @@ function calcLateUnderForDay(timeIn,timeOut,shift,halfDay){
   var tiEl=ti==null?null:(ti-s+1440)%1440;
   if(tiEl!=null&&tiEl>720)tiEl-=1440;                                            // far "after" the start = really early (same rule as calcLateMinutes)
   var toEl=to==null?null:(to-s+1440)%1440;
-  if(tiEl!=null&&tiEl>=bs){half='PM';late=Math.max(0,tiEl-be);}
+  // PM half = she was off in the morning. That is clear when the first punch is at/after the break starts; it is also clear
+  // when the first punch is well into the morning (past its midpoint) and she kept working after the break — e.g. in at 11:26
+  // for a 7:00 shift is an early start of the afternoon, not 4h 26m late.
+  if(tiEl!=null&&(tiEl>=bs||(tiEl>=Math.round(bs/2)&&(toEl==null||toEl>be)))){half='PM';late=Math.max(0,tiEl-be);}
   else if(toEl!=null&&toEl<=be&&(tiEl==null||toEl>=tiEl)){half='AM';under=Math.max(0,bs-toEl);}
   return{late:late,under:under,half:half};
 }
