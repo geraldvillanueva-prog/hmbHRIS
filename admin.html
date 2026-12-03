@@ -921,7 +921,7 @@ body.ro-mode input:disabled,body.ro-mode select:disabled,body.ro-mode textarea:d
   <!-- 13TH MONTH PAY -->
   <div id="sec-thirteenth" class="sec">
     <div class="page-title">🎁 13th Month Pay</div>
-    <div class="page-sub">Tracks the basic pay received on each payroll date and works out the 13th month (total basic pay ÷ 12). Names, positions and status come from HRIS — the amounts are entered here.</div>
+    <div class="page-sub"><span style="float:right;font-size:11px;color:var(--muted)">page build: 13th-month send + import · 2026-12-03</span>Tracks the basic pay received on each payroll date and works out the 13th month (total basic pay ÷ 12). Names, positions and status come from HRIS — the amounts are entered here.</div>
     <div class="card no-print">
       <div class="row">
         <div class="f" style="max-width:120px"><label>Year</label><select id="tm-year" onchange="tmYearChange()"></select></div>
@@ -7033,6 +7033,7 @@ async function tmLoad(){
   var t=await api('GET','/api/thirteenth/'+TM.year);
   if(!t||t.success===false){document.getElementById('tm-body').innerHTML='<div class="empty">Could not load the tracker'+(t&&t.error?': '+tmEsc(t.error):'.')+'</div>';return;}
   TM.tracker=t;TM.dirty={};TM.peRow=null;
+  try{await tmLoadHris();}catch(e){}
   tmRender();
 }
 
@@ -7095,10 +7096,10 @@ function tmTrackerHtml(){
 function tmCombinedHtml(){
   var rows=tmRows();
   if(!rows.length)return '<div class="empty">No employees to show.</div>';
-  var grand=0,h='<div class="tm-sum"><div class="row no-print" style="margin-bottom:8px"><button class="btn" onclick="tmPrint()">🖨 Print</button></div><table><thead><tr><th>Status</th><th style="text-align:center">No.</th><th>Employee name</th><th style="text-align:right">Total amount (13th month)</th></tr></thead><tbody>';
+  var grand=0,h='<div class="tm-sum"><div class="row no-print" style="margin-bottom:8px"><button class="btn" onclick="tmPrint()">🖨 Print</button></div><table><thead><tr><th>Status</th><th style="text-align:center">No.</th><th>Employee name</th><th style="text-align:right">Total amount (13th month)</th><th class="no-print">Email (HRIS)</th><th class="no-print" style="text-align:center">Send payslip</th></tr></thead><tbody>';
   rows.forEach(function(r,i){var a=tm13(tmRowTotal(r));grand+=a;
-    h+='<tr><td>'+tmStatusBadge(r)+'</td><td style="text-align:center">'+(i+1)+'</td><td><b>'+tmEsc(r.name)+'</b></td><td class="tm-num">'+tmMoney(a)+'</td></tr>';});
-  h+='</tbody><tfoot><tr><td></td><td></td><td style="font-weight:700;text-align:right">Grand total</td><td class="tm-num" style="font-weight:700">'+tmMoney(Math.round(grand*100)/100)+'</td></tr></tfoot></table></div>';
+    h+='<tr><td>'+tmStatusBadge(r)+'</td><td style="text-align:center">'+(i+1)+'</td><td><b>'+tmEsc(r.name)+'</b></td><td class="tm-num">'+tmMoney(a)+'</td>'+tmSendCells(r)+'</tr>';});
+  h+='</tbody><tfoot><tr><td></td><td></td><td style="font-weight:700;text-align:right">Grand total</td><td class="tm-num" style="font-weight:700">'+tmMoney(Math.round(grand*100)/100)+'</td><td class="no-print"></td><td class="no-print"></td></tr></tfoot></table></div>';
   return h;
 }
 function tmPersonHtml(){
@@ -7108,7 +7109,8 @@ function tmPersonHtml(){
   var total=tmRowTotal(cur);
   var h='<div class="tm-sum"><div class="row no-print" style="align-items:flex-end"><div class="f"><label>Employee</label><select onchange="tmPeChange(this.value)">'
     +rows.map(function(r){return '<option value="'+r.id+'"'+(r.id===cur.id?' selected':'')+'>'+tmEsc(r.name)+(r.status==='RESIGNED'?' (resigned)':'')+'</option>';}).join('')
-    +'</select></div><button class="btn" onclick="tmPrint()">🖨 Print</button><button class="btn" onclick="tmSendSingle('+cur.id+')">✉ Email payslip</button></div>'
+    +'</select></div><button class="btn" onclick="tmPrint()">🖨 Print</button><button class="btn bp" onclick="tmSendSingle('+cur.id+')" '+(tmCanSend(cur)?'':'disabled ')+'>✉ Send payslip</button></div>'
+    +'<div class="no-print" style="margin:6px 0 0;font-size:12px;color:var(--muted)">'+tmSendNote(cur)+'</div>'
     +'<div style="margin:6px 0 10px"><b>'+tmEsc(cur.name)+'</b> · '+tmEsc(cur.position)+' · '+tmStatusBadge(cur)+'</div>'
     +'<table><thead><tr><th>Payroll date</th><th style="text-align:right">Basic pay</th></tr></thead><tbody>';
   TM.tracker.columns.forEach(function(c){var v=cur.amounts[c.id];h+='<tr><td>'+tmEsc(c.label)+'</td><td class="tm-num">'+(typeof v==='number'?tmFmt(v):'—')+'</td></tr>';});
@@ -7572,6 +7574,19 @@ function tmSlipParams(r,email){
     total_deductions:D,net_pay:'₱'+fp(th),notes:notes,
     prep_name:setup.prep,appr_name:setup.appr,prep_sig:setup.prepSig||'',appr_sig:setup.apprSig||''};
 }
+function tmSendNote(r){
+  var em=tmEmailOf(r);
+  var t=em?'Will be sent to <b>'+tmEsc(em)+'</b>':'<span style="color:var(--danger,#c62828)">No email saved in HRIS for this employee.</span>';
+  if(em&&!(tmRowTotal(r)>0))t+=' · <span style="color:var(--danger,#c62828)">no amounts yet</span>';
+  if(r.sent_at)t+=' · <span style="color:var(--success,#2e7d32)">✓ last sent '+tmEsc(String(r.sent_at).slice(0,10))+'</span>';
+  return t;
+}
+function tmSendCells(r){
+  var em=tmEmailOf(r),ok=tmCanSend(r);
+  return '<td class="no-print">'+(em?tmEsc(em):'<span style="color:var(--muted)">—</span>')+'</td>'
+    +'<td class="no-print" style="text-align:center"><button class="btn bs" '+(ok?'':'disabled title="'+(em?'No amounts yet':'No email in HRIS')+'" ')+'onclick="tmSendSingle('+r.id+')">'+(r.sent_at?'✉ Resend':'✉ Send')+'</button>'
+    +(r.sent_at?'<div style="font-size:10px;color:var(--success,#2e7d32)">✓ '+tmEsc(String(r.sent_at).slice(0,10))+'</div>':'')+'</td>';
+}
 function tmEmailReady(){
   if(typeof emailjs==='undefined'||!emailCfg.svc||!emailCfg.tpl||!emailCfg.key){alert('Email sending is not set up. Fill in the EmailJS settings first (Settings).');return false;}
   return true;
@@ -7640,6 +7655,7 @@ async function tmSendSingle(rowId){
   if(!confirm('Email the 13th month payslip ('+tmMoney(tm13(tmRowTotal(r)))+') to '+r.name+' at '+em+'?'))return;
   var err=await tmSendRow(r);
   if(err)alert(err);else tmSetState('ok','✓ Payslip sent to '+em+'.');
+  try{tmRenderView();}catch(e){}
 }
 
 </script>
