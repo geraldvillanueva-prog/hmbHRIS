@@ -298,6 +298,132 @@ body.ro-mode input:disabled,body.ro-mode select:disabled,body.ro-mode textarea:d
   .oc-lone-g{display:flex;gap:12px;flex-wrap:wrap}.oc-solo-card{min-width:170px;text-align:left}.oc-warn{font-size:10.5px;color:#b26a00;margin-top:5px;line-height:1.3}
   @media print{body.oc-printing *{visibility:hidden!important}body.oc-printing #orgchart-wrap,body.oc-printing #orgchart-wrap *{visibility:visible!important}body.oc-printing #orgchart-wrap{position:absolute;left:0;top:0;width:100%}body.oc-printing .oc-bar{display:none!important}body.oc-printing .oc-scroll{overflow:visible;max-height:none;border:0}}
 </style>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style id="gv-theme">
+/* ═══ HMB HRIS admin — "Soft Green" look (glass cards, pill nav, big light type) ═══
+   A theme layer on top of the normal admin styles. Nothing here changes behaviour; the
+   🎨 button in the top bar switches back to the classic look at any time. */
+:root{
+  --gv-ink:#1d2a22; --gv-green:#3f8a4a; --gv-green-d:#2b6a37; --gv-green-soft:#dcefd9;
+  --gv-glass:rgba(255,255,255,.68); --gv-glass-edge:rgba(255,255,255,.82); --gv-line:rgba(60,110,70,.16);
+  --navy:#1d2a22; --blue:#2f7a3d; --blue2:#3f8a4a; --accent:#4f9a55;
+  --green:#2b7a35; --bg:#e6f2e2; --card:rgba(255,255,255,.7); --border:rgba(60,110,70,.18);
+  --text:#1d2a22; --muted:#667a6c;
+}
+html{background:#dcefd6}
+body{
+  font-family:'Figtree','IBM Plex Sans',system-ui,sans-serif;font-size:13.5px;color:var(--gv-ink);
+  background:
+    radial-gradient(900px 560px at 92% -8%,rgba(250,255,246,.95) 0,rgba(250,255,246,0) 62%),
+    radial-gradient(800px 560px at -8% 108%,rgba(176,217,170,.75) 0,rgba(176,217,170,0) 60%),
+    linear-gradient(135deg,#eaf6e6 0%,#d9eed4 55%,#cbe6c6 100%);
+  background-attachment:fixed;
+}
+::selection{background:#bfe0b9}
+*{scrollbar-width:thin;scrollbar-color:rgba(63,138,74,.35) transparent}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:rgba(63,138,74,.32);border-radius:9px}::-webkit-scrollbar-track{background:transparent}
+
+/* ── sidebar: a floating glass panel, active item = dark pill ── */
+.sidebar{left:14px;top:14px;height:calc(100vh - 28px);border-radius:28px;background:var(--gv-glass);
+  -webkit-backdrop-filter:blur(18px) saturate(140%);backdrop-filter:blur(18px) saturate(140%);
+  border:1px solid var(--gv-glass-edge);box-shadow:0 10px 40px rgba(50,100,60,.13);color:var(--gv-ink);padding-bottom:8px}
+.sidebar-logo{border-bottom:none;padding:22px 22px 8px}
+.sidebar-logo-main{color:var(--gv-ink);font-size:22px;font-weight:700;letter-spacing:.4px;display:flex;align-items:center;gap:9px}
+.sidebar-logo-main::before{content:'';width:10px;height:10px;border-radius:50%;background:var(--gv-ink);flex:none}
+.sidebar-logo-sub{color:var(--muted);letter-spacing:1.6px;margin-top:3px}
+.sidebar-section{color:#8a9d8f;padding:16px 0 5px 22px;letter-spacing:1.6px}
+.nav-item{margin:2px 10px;padding:9px 13px;border-radius:999px;border-left:none;color:#41564a;font-weight:500}
+.nav-item:hover{background:rgba(63,138,74,.12);color:var(--gv-ink)}
+.nav-item.on{background:var(--gv-ink);color:#fff;border-left:none;box-shadow:0 5px 14px rgba(29,42,34,.28)}
+.sidebar-footer{border-top:1px solid var(--gv-line);color:#8a9d8f;margin:8px 10px 0;padding:12px 12px 6px}
+
+/* ── top bar + page headings ── */
+.main{margin-left:calc(var(--sidebar) + 28px)}
+.topbar{background:rgba(232,244,228,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:none;height:66px;padding:0 32px}
+.topbar-title{font-size:22px;font-weight:500;letter-spacing:-.3px;color:var(--gv-ink)}
+.content{padding:6px 32px 36px}
+.page-title{font-size:32px;font-weight:400;letter-spacing:-.8px;color:var(--gv-ink);margin-bottom:6px}
+.page-sub{font-size:13.5px;color:var(--muted);margin-bottom:22px}
+.save-badge{background:#d3ecce;color:#256b30;padding:5px 13px}
+.ro-pill{border-radius:999px}
+#gv-theme-btn{background:rgba(255,255,255,.7)}
+
+/* the big page title replaces the small top-bar title; the top bar keeps just the actions */
+.topbar{justify-content:flex-end}
+.topbar-title{display:none}
+
+/* hard-coded blue table headers (payroll grids etc.) → theme green */
+th[style*="#1565c0" i],th[style*="#1976d2" i],td[style*="background:#1565c0" i]{background:#3f8a4a!important}
+th[style*="#0a1628" i]{background:#1d2a22!important}
+#payroll-enc-table input[type=number]{border-radius:10px}
+#payroll-enc-table input[type=number]:focus{border-color:var(--gv-green)!important;box-shadow:0 0 0 3px rgba(63,138,74,.18)!important}
+#payroll-enc-table tbody tr:hover td{background:rgba(63,138,74,.08)!important}
+
+/* ── cards & metric tiles ── */
+.card,.mc,.empty{background:var(--gv-glass);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  border:1px solid var(--gv-glass-edge);border-radius:24px;box-shadow:0 8px 28px rgba(50,100,60,.08)}
+.card{padding:22px 26px;margin-bottom:16px}
+.card-title{color:var(--gv-ink);font-size:15px;font-weight:600}
+.metrics{gap:14px}
+.mc{padding:18px 22px}
+.mc::before{content:'';display:block;width:26px;height:4px;border-radius:4px;background:var(--gv-green);margin-bottom:12px}
+.mc.blue,.mc.green,.mc.red,.mc.orange,.mc.accent{border-top:1px solid var(--gv-glass-edge)}
+.mc.red::before{background:#d9534f}.mc.orange::before{background:#f08a24}.mc.blue::before{background:#2f7a3d}.mc.accent::before{background:#7cc47f}
+.ml{letter-spacing:.07em;color:var(--muted)}
+.mv{font-size:36px;font-weight:400;letter-spacing:-1.2px;color:var(--gv-ink)}
+
+/* ── forms ── */
+input,select,textarea{border-radius:14px;border:1px solid rgba(60,110,70,.22);background:rgba(255,255,255,.88);padding:9px 14px;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:var(--gv-green);box-shadow:0 0 0 3px rgba(63,138,74,.18)}
+input[type=checkbox],input[type=radio]{accent-color:var(--gv-green)}
+.f label{color:var(--muted);letter-spacing:.06em}
+
+/* ── buttons: pills (primary = dark ink, like the active pill in the reference) ── */
+.btn{border-radius:999px;padding:9px 18px;background:rgba(255,255,255,.85);border:1px solid rgba(60,110,70,.2);color:var(--gv-ink);font-family:inherit}
+.btn:hover{background:#fff;box-shadow:0 4px 14px rgba(50,100,60,.12)}
+.bs{padding:5px 13px}
+.bp{background:var(--gv-ink);border-color:var(--gv-ink);color:#fff}.bp:hover{background:#0f1913;border-color:#0f1913}
+.bg{background:var(--gv-green);border-color:var(--gv-green);color:#fff}.bg:hover{background:var(--gv-green-d);border-color:var(--gv-green-d)}
+.br{color:#c4423d;border-color:#f0b9b6;background:rgba(255,255,255,.85)}.br:hover{background:#ffeceb}
+.bo{background:#f08a24;border-color:#f08a24;color:#fff}.bo:hover{background:#d9741a}
+.ba{background:var(--accent);border-color:var(--accent);color:#fff}.ba:hover{background:var(--gv-green)}
+.btn.bo{background:rgba(255,255,255,.85);border:1.5px solid var(--gv-ink);color:var(--gv-ink)}.btn.bo:hover{background:#fff}
+
+/* ── tables ── */
+table{font-size:13px}
+th{background:transparent;color:var(--muted);border-bottom:1px solid var(--gv-line);font-size:10.5px;letter-spacing:.07em;padding:10px 12px}
+td{border-bottom:1px solid rgba(60,110,70,.09);padding:11px 12px}
+tr:hover td{background:rgba(63,138,74,.06)}
+
+/* ── badges, tabs, notices ── */
+.badge{font-family:inherit;letter-spacing:.02em;padding:3px 11px}
+.badge-blue{background:var(--gv-green-soft);color:var(--gv-green-d)}
+.badge-green{background:#d3efce;color:#1f6a2c}
+.badge-gray{background:rgba(60,110,70,.1);color:var(--muted)}
+.inner-tabs{display:inline-flex;flex-wrap:wrap;gap:2px;border-bottom:none;background:rgba(255,255,255,.6);padding:5px;border-radius:999px;margin-bottom:18px;max-width:100%}
+.itab{border-radius:999px;border-bottom:none;margin-bottom:0;padding:8px 18px;font-family:inherit;color:#4b6053}
+.itab.on{background:var(--gv-ink);color:#fff;border-bottom:none}
+.itab:hover:not(.on){background:rgba(63,138,74,.12);color:var(--gv-ink)}
+.infobox{background:rgba(212,236,208,.85);color:#25502d;border-left:none;border-radius:16px;padding:11px 16px}
+.warnbox{background:rgba(255,243,205,.85);color:#7b5800;border-left:none;border-radius:16px;padding:11px 16px}
+
+/* ── dialogs ── */
+.modal-overlay{background:rgba(28,48,34,.42);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.modal-box{background:rgba(255,255,255,.95);border-radius:28px;box-shadow:0 24px 70px rgba(20,50,30,.28);padding:28px}
+.modal-title{font-size:17px;font-weight:600;color:var(--gv-ink)}
+
+/* ── gentle page-in ── */
+.sec.on{animation:gvIn .35s ease both}
+@keyframes gvIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.sec.on{animation:none}}
+
+/* ── printing stays plain ── */
+@media print{
+  html,body{background:#fff!important}
+  .main{margin-left:0!important}
+  .card,.mc,.empty{background:#fff!important;box-shadow:none!important;border-radius:6px!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+}
+</style>
 </head>
 <body>
 
@@ -357,6 +483,7 @@ body.ro-mode input:disabled,body.ro-mode select:disabled,body.ro-mode textarea:d
   <div class="topbar">
     <div class="topbar-title" id="topbar-title">Dashboard</div>
     <div class="topbar-right">
+      <button class="btn bs" id="gv-theme-btn" onclick="gvToggleTheme()" title="Switch between the Soft Green look and the classic look">🎨 Classic look</button>
       <span class="save-badge" id="save-indicator">✓ Connected</span>
       <button class="btn bs bp" onclick="exportData()">⬇ Export Backup</button>
       <button class="btn bs" onclick="document.getElementById('import-file').click()">⬆ Import</button>
@@ -6964,6 +7091,29 @@ window.addEventListener('DOMContentLoaded',async function(){
   }
 });
 </script>
+<script>
+// Soft Green look on by default; the 🎨 button in the top bar switches to the classic look (remembered in this browser).
+(function(){
+  function greet(on){
+    var t=document.querySelector('#sec-dashboard .page-title');if(!t)return;
+    var h=new Date().getHours(),g=h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+    t.textContent=on?g:'Dashboard';
+  }
+  function apply(on){
+    var st=document.getElementById('gv-theme');if(st)st.disabled=!on;
+    var b=document.getElementById('gv-theme-btn');if(b)b.textContent=on?'🎨 Classic look':'🎨 Soft green';
+    greet(on);
+  }
+  window.gvToggleTheme=function(){
+    var st=document.getElementById('gv-theme');var on=!!st&&st.disabled;   // it is off now → turn on
+    try{localStorage.setItem('hmbAdminTheme',on?'green':'classic');}catch(e){}
+    apply(on);
+  };
+  var on=true;try{on=localStorage.getItem('hmbAdminTheme')!=='classic';}catch(e){}
+  apply(on);
+})();
+</script>
+
 <script src="/seasonal-theme.js"></script>
 <script>
 /* ════════════ 13TH MONTH PAY ════════════
