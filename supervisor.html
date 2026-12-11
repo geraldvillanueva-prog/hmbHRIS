@@ -831,6 +831,9 @@ body{display:block!important;background:var(--surface);padding:var(--top-h) 0 0 
 .lc-sum{font-size:12px;color:var(--muted);margin:2px 0 10px}.lc-sum b{color:var(--navy)}
   .lc-bal{font-size:12px;line-height:1.4;margin-top:7px;padding:5px 10px;border-radius:7px;display:inline-block;max-width:100%}
   .lc-bal.ok{background:#e8f5e9;color:#1b5e20}.lc-bal.warn{background:#ffebee;color:#b71c1c;font-weight:600}.lc-bal.na{background:#f1f3f6;color:#5b6472}
+
+.punch-ot{border-color:#b39ddb} .punch-ot .punch-label{color:#5e35b1}
+#ot-status-line.ot-pending{background:#fff8e1;color:#8a6d00} #ot-status-line.ot-approved{background:#e8f5e9;color:#2e7d32} #ot-status-line.ot-denied{background:#ffebee;color:#c62828}
 </style>
 </head>
 <body>
@@ -849,6 +852,7 @@ body{display:block!important;background:var(--surface);padding:var(--top-h) 0 0 
   <button class="tab-btn" onclick="goTab('mydetails',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-7 8-7s8 3 8 7"/></svg></span><span class="nav-lbl">My Details</span></button>
   <button class="tab-btn" onclick="goTab('teamdisc',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><path d="M12 3L2 21h20L12 3z"/><path d="M12 10v5M12 18h.01"/></svg></span><span class="nav-lbl">Team Disciplinary Records</span></button>
   <button class="tab-btn" onclick="goTab('leaves',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 12l3 3 5-6"/></svg></span><span class="nav-lbl">Leave Approvals</span><span class="tab-notif" id="pending-count" style="display:none">0</span></button>
+  <button class="tab-btn" onclick="goTab('overtime',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-lbl">Overtime Approvals</span><span class="tab-notif" id="ot-pending-count" style="display:none">0</span></button>
   <button class="tab-btn" onclick="goTab('leavefile',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg></span><span class="nav-lbl">File My Leave</span></button>
   <button class="tab-btn" onclick="goTab('team',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-6 7-6s7 2.5 7 6"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c3 0 5 2 5 5"/></svg></span><span class="nav-lbl">My Team</span></button>
   <button class="tab-btn" onclick="goTab('evr',this)"><span class="nav-ic"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4h6v3H9zM9 12h6M9 16h4"/></svg></span><span class="nav-lbl">File EVR</span></button>
@@ -970,6 +974,25 @@ body{display:block!important;background:var(--surface);padding:var(--top-h) 0 0 
 </div>
 
 <!-- ════════ TAB 2: FILE MY LEAVE ════════ -->
+<div class="tab-content" id="tab-overtime">
+  <div class="panel wide">
+    <div class="panel-title">
+      <div class="panel-title-left">🌙 Subordinate Overtime</div>
+      <button class="filter-btn" onclick="loadOvertime()" style="font-size:11px">↻ Refresh</button>
+    </div>
+    <div style="font-size:12px;color:var(--muted);margin:0 0 .6rem">Employees request overtime between 7:00 AM and 3:30 PM on the day. You can approve or deny at any time; only approved overtime counts.</div>
+    <div class="filter-bar">
+      <button class="filter-btn on" onclick="otFilter('All',this)">All</button>
+      <button class="filter-btn" onclick="otFilter('Pending',this)">⏳ Pending</button>
+      <button class="filter-btn" onclick="otFilter('Approved',this)">✅ Approved</button>
+      <button class="filter-btn" onclick="otFilter('Denied',this)">❌ Denied</button>
+    </div>
+    <div class="alert alert-ok" id="ot-action-ok"></div>
+    <div class="alert alert-err" id="ot-action-err"></div>
+    <div id="ot-wrap"><div class="empty">Loading…</div></div>
+  </div>
+</div>
+
 <div class="tab-content" id="tab-leavefile">
   <div class="panel" style="max-width:500px">
     <div class="panel-title"><div class="panel-title-left">📝 File My Leave Request</div></div>
@@ -1195,7 +1218,23 @@ body{display:block!important;background:var(--surface);padding:var(--top-h) 0 0 
         <span class="punch-label">Time Out</span>
         <span class="punch-time" id="pt-time-out"></span>
       </button>
+      <button class="punch-btn punch-ot" id="btn-ot-req" onclick="requestOvertime()" disabled>
+        <span class="punch-icon">📝</span>
+        <span class="punch-label">Request OT</span>
+        <span class="punch-time" id="pt-ot-req"></span>
+      </button>
+      <button class="punch-btn punch-ot" id="btn-ot-in" onclick="doPunch('ot-in','btn-ot-in')" disabled>
+        <span class="punch-icon">🌙</span>
+        <span class="punch-label">OT In</span>
+        <span class="punch-time" id="pt-ot-in"></span>
+      </button>
+      <button class="punch-btn punch-ot" id="btn-ot-out" onclick="doPunch('ot-out','btn-ot-out')" disabled>
+        <span class="punch-icon">🌆</span>
+        <span class="punch-label">OT Out</span>
+        <span class="punch-time" id="pt-ot-out"></span>
+      </button>
     </div>
+    <div id="ot-status-line" style="display:none;margin-top:.6rem;font-size:12.5px;padding:.45rem .7rem;border-radius:8px"></div>
   </div>
   <div class="panel">
     <div class="panel-title"><div class="panel-title-left">🗓 My Time Log History</div></div>
@@ -1481,6 +1520,7 @@ async function init(){
     renderWfhBanner();
     if(data.employee_id){ startGpsWatch(); startTimeAlarms(); }
     await loadLeaves();
+    try{ loadOvertime(); }catch(e){}
     if(data.employee_id){await loadStatus();await loadHistory();}
   }catch(e){
     if(e && e.message && e.message.toLowerCase().includes('failed to fetch')){
@@ -1546,6 +1586,7 @@ function goTab(name,el){
   if(name==='leavefile'){supLoadMyLeaves();supLoadBalance();}
   if(name==='mydetails')loadMyDetails();
   if(name==='teamdisc')loadTeamDisc();
+  if(name==='overtime')loadOvertime();
 
   setTimeout(setupScrollReveal, 50);
 }
@@ -1743,6 +1784,57 @@ function supBalInfo(l){
   return {cls:'warn',text:'⚠ Only '+avail+' '+k+' day'+u(avail)+' left — this leave needs '+need+'. Approving takes only '+avail+' (balance becomes 0).',confirm:'\n\n⚠ '+l.empName+' has only '+avail+' '+k+' day'+u(avail)+' left but this leave needs '+need+'. Approving will take only '+avail+' and leave the balance at 0.'};
 }
 function supBalLine(l){var b=supBalInfo(l);return b?'<div class="lc-bal '+b.cls+'">'+escHtml(b.text)+'</div>':'';}
+
+// ── SUPERVISOR: OVERTIME APPROVALS ─────────────────────────────────────────────
+var otRows=[], otFilterVal='All';
+function otFmtMin(m){ if(m==null) return '—'; return Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m'; }
+function otFilter(v,btn){
+  otFilterVal=v;
+  document.querySelectorAll('#tab-overtime .filter-bar .filter-btn').forEach(function(b){b.classList.remove('on');});
+  if(btn) btn.classList.add('on');
+  renderOvertime();
+}
+async function loadOvertime(){
+  try{ var res=await fetch('/api/my/overtime'); otRows=await res.json(); if(!Array.isArray(otRows)) otRows=[]; }catch(e){ otRows=[]; }
+  var n=otRows.filter(function(r){return r.status==='Pending';}).length;
+  var b=document.getElementById('ot-pending-count'); if(b){ b.textContent=n; b.style.display=n?'':'none'; }
+  renderOvertime();
+}
+function renderOvertime(){
+  var w=document.getElementById('ot-wrap'); if(!w) return;
+  var rows=otRows.filter(function(r){return otFilterVal==='All'||r.status===otFilterVal;});
+  if(!rows.length){ w.innerHTML='<div class="empty">No overtime '+(otFilterVal==='All'?'filed yet':'with this status')+'.</div>'; return; }
+  w.innerHTML='<div class="scroll-inner"><table style="min-width:640px"><thead><tr><th>Date</th><th>Employee</th><th>Reason</th><th>OT In</th><th>OT Out</th><th>Duration</th><th>Status</th><th>Action</th></tr></thead><tbody>'
+  +rows.map(function(r){
+    var color=r.status==='Approved'?'#2e7d32':(r.status==='Denied'?'#c62828':'#b26a00');
+    var act;
+    if(r.canDecide){
+      act='<button class="filter-btn" style="color:#2e7d32;border-color:#a5d6a7;font-size:11px" onclick="actOvertime('+r.id+',\'Approved\')">✓ Approve</button> '
+         +'<button class="filter-btn" style="color:#c62828;border-color:#ef9a9a;font-size:11px" onclick="actOvertime('+r.id+',\'Denied\')">✗ Deny</button>';
+      if(r.status!=='Pending') act='<span style="font-size:10px;color:var(--muted)">change: </span>'+act;
+    }
+    return '<tr><td class="mono" style="font-size:11.5px;white-space:nowrap">'+fmtDate(r.date)+'</td>'
+      +'<td><b>'+escHtml(r.empName)+'</b><div style="font-size:10.5px;color:var(--muted)">'+escHtml(r.empPos||'')+'</div></td>'
+      +'<td style="font-size:12px;max-width:220px">'+escHtml(r.reason||'—')+'</td>'
+      +'<td class="mono">'+escHtml(r.otIn||'—')+'</td><td class="mono">'+escHtml(r.otOut||'—')+'</td>'
+      +'<td class="mono"><b>'+otFmtMin(r.minutes)+'</b></td>'
+      +'<td style="color:'+color+';font-weight:700">'+escHtml(r.status)+(r.decidedBy?'<div style="font-size:10px;font-weight:400;color:var(--muted)">by '+escHtml(r.decidedBy)+'</div>':'')+'</td>'
+      +'<td>'+act+'</td></tr>';
+  }).join('')+'</tbody></table></div>';
+}
+async function actOvertime(id,status){
+  var r=otRows.find(function(x){return x.id===id;}); if(!r) return;
+  if(!confirm((status==='Approved'?'Approve ':'Deny ')+'overtime of '+r.empName+' on '+fmtDate(r.date)+(r.otIn?' ('+r.otIn+' – '+(r.otOut||'…')+(r.minutes!=null?', '+otFmtMin(r.minutes):'')+')':' (reason: '+(r.reason||'—')+')')+'?')) return;
+  var okEl=document.getElementById('ot-action-ok'), errEl=document.getElementById('ot-action-err');
+  var res=await fetch('/api/my/overtime/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:status})});
+  var data=await res.json();
+  var el=data.success?okEl:errEl, other=data.success?errEl:okEl;
+  other.style.display='none'; other.classList.remove('alert-show','alert-hide');
+  el.textContent=data.success?('Overtime '+status.toLowerCase()+'.'):('❌ '+(data.error||'Failed to update.'));
+  el.classList.remove('alert-hide'); el.classList.add('alert-show'); el.style.display='block';
+  setTimeout(function(){el.style.display='none';},4000);
+  if(data.success) await loadOvertime();
+}
 async function actLeave(id, status){
   var lv=(allLeaves||[]).find(function(x){return x.id===id;});
   var bi=status==='Approved'?supBalInfo(lv):null;
@@ -1915,12 +2007,13 @@ function applyStatus(s){
   setEnabled('btn-merienda-out', !!s.timeIn && !s.timeOut && !s.meriendaOut);
   setEnabled('btn-merienda-in',  !!s.meriendaOut && !s.meriendaIn);
   setEnabled('btn-time-out',     !!s.timeIn && !s.timeOut);
+  applyOtStatus(s);
   if (!s.timeIn) {
     pill.className='status-pill status-out';
     pill.innerHTML='<span class="status-dot dot-out"></span>Not yet timed in';
   } else if (s.timeOut) {
     pill.className='status-pill status-out';
-    pill.innerHTML='<span class="status-dot dot-out"></span>Shift complete';
+    pill.innerHTML='<span class="status-dot '+(s.otIn&&!s.otOut?'dot-in':'dot-out')+'"></span>'+(s.otIn&&!s.otOut?'On overtime':'Shift complete');
   } else if (s.lunchOut && !s.lunchIn) {
     pill.className='status-pill status-out';
     pill.innerHTML='<span class="status-dot dot-out"></span>On lunch break';
@@ -2217,7 +2310,7 @@ function spawnConfetti(el){
 }
 
 function labelFor(ep){
-  return {timein:'Time In','lunch-out':'Lunch Out','lunch-in':'Lunch In','merienda-out':'Merienda Out','merienda-in':'Merienda In',timeout:'Time Out'}[ep]||ep;
+  return {timein:'Time In','lunch-out':'Lunch Out','lunch-in':'Lunch In','merienda-out':'Merienda Out','merienda-in':'Merienda In',timeout:'Time Out','ot-in':'OT In','ot-out':'OT Out'}[ep]||ep;
 }
 
 async function loadHistory(){
@@ -2227,7 +2320,7 @@ async function loadHistory(){
   if (!rows.length) { w.innerHTML='<div class="empty">No time logs yet.</div>'; return; }
   window._supHistRows = rows;
   w.innerHTML = '<div class="scroll-inner"><table style="min-width:600px"><thead><tr>'
-    +'<th>Date</th><th>Time In</th><th>Lunch Out</th><th>Lunch In</th><th>Merienda Out</th><th>Merienda In</th><th>Time Out</th><th>Route</th>'
+    +'<th>Date</th><th>Time In</th><th>Lunch Out</th><th>Lunch In</th><th>Merienda Out</th><th>Merienda In</th><th>Time Out</th><th>OT In</th><th>OT Out</th><th>Route</th>'
     +'</tr></thead><tbody>'
     +rows.map(function(r,i){
       var hasGps=!!(r.lat||r.lunch_out_lat||r.merienda_out_lat||r.timeout_lat);
@@ -2239,10 +2332,46 @@ async function loadHistory(){
         +tdPunch(r.merienda_out, 'var(--orange)')
         +tdPunch(r.merienda_in,  '#0277bd')
         +tdPunch(r.time_out,     'var(--muted)')
+      +tdPunch(r.ot_in,  '#5e35b1')
+      +tdOtOut(r)
         +(hasGps?'<td style="text-align:center"><button class="filter-btn" style="font-size:10px;padding:3px 8px;color:#7b1fa2;border-color:#ce93d8" onclick="event.stopPropagation();openRouteMap(window._supHistRows['+i+'])">📍 Map</button></td>'
                 :'<td style="text-align:center;font-size:10px;color:#dce3ec">—</td>')
         +'</tr>';
     }).join('')+'</tbody></table></div>';
+}
+
+// ── OVERTIME (after the regular Time Out; the supervisor approves it once the day is over) ──
+function applyOtStatus(s){
+  var st = s.otStatus || null, requested = !!st;
+  var rb = document.getElementById('btn-ot-req');
+  if(rb){ rb.classList.toggle('done', requested); rb.disabled = requested || !s.timeIn || !s.otCanRequest; document.getElementById('pt-ot-req').textContent = requested ? st : (s.otCanRequest ? '' : '7:00 AM–3:30 PM'); }
+  setPunch('ot-in',  s.otIn,  true);
+  setPunch('ot-out', s.otOut, true);
+  setEnabled('btn-ot-in',  requested && st!=='Denied' && !!s.timeIn && !!s.timeOut && !s.otIn);
+  setEnabled('btn-ot-out', !!s.otIn && !s.otOut);
+  var el = document.getElementById('ot-status-line'); if(!el) return;
+  if(!requested){ el.className=''; el.textContent = s.timeIn ? 'Need overtime today? File an OT request between 7:00 AM and 3:30 PM, before the overtime.' : ''; el.style.display = s.timeIn ? 'block' : 'none'; el.style.background='#f1f5f9'; el.style.color='#475569'; return; }
+  el.style.background=''; el.style.color='';
+  var cls = st==='Approved'?'ot-approved':(st==='Denied'?'ot-denied':'ot-pending');
+  var txt = st==='Denied' ? 'Your overtime request was denied.'
+          : (s.otIn && !s.otOut) ? 'Overtime running since '+s.otIn+' — punch OT Out when you are done.'
+          : s.otOut ? 'Overtime '+s.otIn+' – '+s.otOut+(st==='Approved'?' — approved.':' — waiting for your supervisor’s approval.')
+          : st==='Approved' ? 'Overtime approved. Punch OT In after your regular Time Out.'
+          : 'Overtime request sent — waiting for your supervisor. You can punch OT In after your regular Time Out.';
+  el.className = cls; el.textContent = txt; el.style.display='block';
+}
+async function requestOvertime(){
+  var reason = prompt('Reason for overtime today:'); if(reason===null) return;
+  reason = reason.trim(); if(!reason){ showTimeMsg('❌ Please enter the reason for the overtime.', false); return; }
+  var res = await fetch('/api/timelogs/ot-request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason:reason})});
+  var data = await res.json();
+  if(data.success){ showTimeMsg('✅ Overtime request sent at '+data.time+' — waiting for your supervisor.', true); await loadStatus(); }
+  else showTimeMsg('❌ '+data.error, false);
+}
+function tdOtOut(r){
+  var v=r.ot_out, st=r.ot_status||'';
+  var tag = r.ot_in ? (st==='Approved'?' ✓':(st==='Denied'?' ✗':' ⏳')) : '';
+  return '<td class="mono" style="font-size:11px;color:'+(v?'#5e35b1':'#dce3ec')+';font-weight:'+(v?'700':'400')+'" title="'+(r.ot_in?('Overtime '+(st||'Pending')):'')+'">'+(v?v+tag:(r.ot_in?'…'+tag:'—'))+'</td>';
 }
 function tdPunch(val,color){
   return '<td class="mono" style="font-size:11px;color:'+(val?color:'#dce3ec')+';font-weight:'+(val?'700':'400')+'">'+(val||'—')+'</td>';

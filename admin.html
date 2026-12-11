@@ -2048,6 +2048,11 @@ tr:hover td{background:rgba(63,138,74,.06)}
       <div class="f" style="max-width:150px"><label>Merienda In</label><input id="etl-merienda-in" type="time"></div>
       <div class="f" style="max-width:150px"><label>Time Out</label><input id="etl-time-out" type="time"></div>
     </div>
+    <div class="row">
+      <div class="f" style="max-width:150px"><label>OT In</label><input id="etl-ot-in" type="time"></div>
+      <div class="f" style="max-width:150px"><label>OT Out</label><input id="etl-ot-out" type="time"></div>
+      <div class="page-sub" style="align-self:flex-end;margin:0 0 6px">Overtime. Changing the OT times sends it back to the supervisor for approval.</div>
+    </div>
     <div class="page-sub" style="margin-top:6px">Leave any field blank to clear that punch. Late/undertime and export figures recalculate automatically from the shift assigned to this employee on this date.</div>
     <div style="margin-top:14px;display:flex;gap:8px;align-items:center">
       <button class="btn bp" onclick="saveEditTimeLog()">Save Changes</button>
@@ -5102,7 +5107,7 @@ async function loadTimeLogs(){
     return{r,shift,lateMin,underMin,offsetApplied,lateCovered,underCovered,half:lu.half,status:'present'};
   });
   w.innerHTML='<div style="overflow-x:auto"><table style="min-width:800px"><thead><tr>'
-    +'<th>Employee</th><th>Date</th><th>Shift</th><th>Time In</th><th>Lunch Out</th><th>Lunch In</th><th>Merienda Out</th><th>Merienda In</th><th>Time Out</th>'
+    +'<th>Employee</th><th>Date</th><th>Shift</th><th>Time In</th><th>Lunch Out</th><th>Lunch In</th><th>Merienda Out</th><th>Merienda In</th><th>Time Out</th><th>Overtime</th>'
     +'<th style="color:var(--red)" title="The 12:00–1:00 PM lunch hour is not counted as late or undertime">Late / Undertime</th>'
     +'<th>Route</th>'
     +'<th>Action</th>'
@@ -5113,7 +5118,7 @@ async function loadTimeLogs(){
       return'<tr style="background:#fff8e1">'
       +'<td><strong>'+r.emp_name+'</strong></td>'
       +'<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">'+fmtDate(r.log_date)+'</td>'
-      +'<td colspan="7" style="text-align:center"><span class="tl-half">🌓 Half Day Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+'</span>'+leavePayTag(r._leavePay,true)+'</td>'
+      +'<td colspan="8" style="text-align:center"><span class="tl-half">🌓 Half Day Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+'</span>'+leavePayTag(r._leavePay,true)+'</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'</tr>';
@@ -5123,7 +5128,7 @@ async function loadTimeLogs(){
       return'<tr style="background:#fffbe6">'
       +'<td><strong>'+r.emp_name+'</strong></td>'
       +'<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">'+fmtDate(r.log_date)+'</td>'
-      +'<td colspan="7" style="text-align:center"><span class="badge badge-yellow">🌴 On Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+'</span>'+leavePayTag(r._leavePay)+'</td>'
+      +'<td colspan="8" style="text-align:center"><span class="badge badge-yellow">🌴 On Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+'</span>'+leavePayTag(r._leavePay)+'</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'</tr>';
@@ -5133,7 +5138,7 @@ async function loadTimeLogs(){
       return'<tr style="background:#e8f5e9">'
       +'<td><strong>'+r.emp_name+'</strong></td>'
       +'<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">'+fmtDate(r.log_date)+'</td>'
-      +'<td colspan="7" style="text-align:center"><span class="badge badge-green">🎉 Holiday'+(r._holidayName?' — '+r._holidayName:'')+'</span></td>'
+      +'<td colspan="8" style="text-align:center"><span class="badge badge-green">🎉 Holiday'+(r._holidayName?' — '+r._holidayName:'')+'</span></td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'</tr>';
@@ -5143,7 +5148,7 @@ async function loadTimeLogs(){
       return'<tr style="background:#f5f5f5">'
       +'<td><strong>'+r.emp_name+'</strong></td>'
       +'<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">'+fmtDate(r.log_date)+'</td>'
-      +'<td colspan="7" style="text-align:center"><span class="badge" style="background:#eceff1;color:#607d8b">🛌 Rest Day</span></td>'
+      +'<td colspan="8" style="text-align:center"><span class="badge" style="background:#eceff1;color:#607d8b">🛌 Rest Day</span></td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'</tr>';
@@ -5153,7 +5158,7 @@ async function loadTimeLogs(){
       return'<tr style="background:#fff2f2">'
       +'<td><strong>'+r.emp_name+'</strong></td>'
       +'<td style="font-family:\'IBM Plex Mono\',monospace;font-size:12px">'+fmtDate(r.log_date)+'</td>'
-      +'<td colspan="7" style="text-align:center"><span class="badge badge-red">❌ Absent</span></td>'
+      +'<td colspan="8" style="text-align:center"><span class="badge badge-red">❌ Absent</span></td>'
       +'<td style="text-align:center;color:#dce3ec">—</td>'
       +'<td style="text-align:center"><button class="btn bs ba" onclick="event.stopPropagation();openEditTimeLog('+rowIdx+')">✏️ File Punch</button></td>'
       +'</tr>';
@@ -5174,6 +5179,7 @@ async function loadTimeLogs(){
     +tlMerOutCell(r)
     +tlMerInCell(r)
     +tlCell(r.time_out,'var(--muted)')
+    +tlOtCell(r)
     +(r._halfDayLeave
         ?'<td style="text-align:center"><span class="tl-half">🌓 Half Day</span><div style="margin-top:4px">'+leavePayTag(r._leavePay,true)+'</div>'+(half?'<div class="tl-half-sub">'+(half==='PM'?'afternoon worked':'morning worked')+'</div>':'')+'<div style="margin-top:3px">'+fmtLateUndertime(lateMin,underMin)+'</div>'+fmtCoveredByOffset(lateCovered,underCovered)+(offsetApplied>0?'<br><span class="badge badge-purple" style="font-size:9px">⏱ -'+fmtDuration(offsetApplied)+' offset</span>':'')+'</td>'
         :'<td style="text-align:center">'+fmtLateUndertime(lateMin,underMin)+fmtCoveredByOffset(lateCovered,underCovered)+(offsetApplied>0?'<br><span class="badge badge-purple" style="font-size:9px">⏱ -'+fmtDuration(offsetApplied)+' offset</span>':'')+'</td>')
@@ -5181,6 +5187,26 @@ async function loadTimeLogs(){
     +editBtn
     +'</tr>';}).join('')
   +'</tbody></table></div>';
+}
+
+// Overtime cell: OT In – OT Out, duration, the supervisor's decision, and Approve / Deny for an admin.
+function otMinsAdmin(a,b){var x=parseTimeStrToMinutes(a),y=parseTimeStrToMinutes(b);if(x==null||y==null)return null;if(y<x)y+=1440;return y-x;}
+function tlOtCell(r){
+  if(!r.ot_in&&!r.ot_status)return'<td style="font-size:11px;color:#dce3ec">—</td>';
+  var st=r.ot_status||'Pending',col=st==='Approved'?'var(--green)':(st==='Denied'?'var(--red)':'var(--orange)');
+  var m=r.ot_out?otMinsAdmin(r.ot_in,r.ot_out):null;
+  var dur=m==null?'<span style="color:var(--orange)">running…</span>':Math.floor(m/60)+'h '+String(m%60).padStart(2,'0')+'m';
+  var btns=(r.ot_status||r.ot_in)?'<div style="margin-top:3px"><button class="btn bs ba" style="font-size:10px;padding:2px 6px" onclick="event.stopPropagation();decideOvertime('+r.id+',\'Approved\')">✓</button> <button class="btn bs ba" style="font-size:10px;padding:2px 6px" onclick="event.stopPropagation();decideOvertime('+r.id+',\'Denied\')">✗</button></div>':'';
+  return'<td title="'+String(r.ot_reason||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'" style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;white-space:nowrap"><div style="font-weight:700;color:#5e35b1">'+(r.ot_in?r.ot_in+' – '+(r.ot_out||'…'):'requested')+'</div>'
+    +'<div style="font-size:10.5px">'+dur+'</div>'
+    +'<div style="font-size:10px;font-weight:700;color:'+col+'">'+st+(r.ot_decided_by?' · '+String(r.ot_decided_by).replace(/</g,'&lt;'):'')+'</div>'+btns+'</td>';
+}
+async function decideOvertime(id,status){
+  if(!confirm((status==='Approved'?'Approve':'Deny')+' this overtime?'))return;
+  var r;
+  try{r=await api('PUT','/api/my/overtime/'+id,{status:status});}catch(e){alert('Could not reach the server.');return;}
+  if(r&&r.success===false){alert(r.error||'Could not update.');return;}
+  await loadTimeLogs();
 }
 function tlCell(val,color,title){
   return '<td'+(title?' title="'+title+'"':'')+' style="font-family:\'IBM Plex Mono\',monospace;font-size:11px;color:'+(val?color:'#dce3ec')+';font-weight:'+(val?'700':'400')+'">'+(val||'—')+'</td>';
@@ -5286,6 +5312,8 @@ function openEditTimeLog(rowIdx){
   document.getElementById('etl-merienda-out').value=tlTo24h(r.merienda_out);
   document.getElementById('etl-merienda-in').value=tlTo24h(r.merienda_in);
   document.getElementById('etl-time-out').value=tlTo24h(r.time_out);
+  document.getElementById('etl-ot-in').value=tlTo24h(r.ot_in);
+  document.getElementById('etl-ot-out').value=tlTo24h(r.ot_out);
   document.getElementById('etl-err').style.display='none';
   document.getElementById('edit-timelog-modal').classList.add('open');
 }
@@ -5305,7 +5333,9 @@ async function saveEditTimeLog(){
     lunch_in:tlTo12h(v('etl-lunch-in')),
     merienda_out:tlTo12h(v('etl-merienda-out')),
     merienda_in:tlTo12h(v('etl-merienda-in')),
-    time_out:tlTo12h(v('etl-time-out'))
+    time_out:tlTo12h(v('etl-time-out')),
+    ot_in:tlTo12h(v('etl-ot-in')),
+    ot_out:tlTo12h(v('etl-ot-out'))
   };
   var r;
   try{
@@ -5327,13 +5357,13 @@ function exportTimeLogsCSV(){
   if(!allTimeLogs.length&&!(window._tlCombined&&window._tlCombined.length)){alert('Load time logs first.');return;}
   var overrideShiftId=v('tl-shift-override');
   var overrideShift=overrideShiftId?shifts.find(x=>x.id==parseInt(overrideShiftId)):null;
-  var rows=[['Employee','Date','Status','Shift','Shift Start','Shift End','Time In','Lunch Out','Lunch In','Merienda Out','Merienda In','Time Out','Late (mins)','Undertime (mins)','Offset Applied (mins)','Merienda Break (mins)','Merienda Over Limit (mins)']];
+  var rows=[['Employee','Date','Status','Shift','Shift Start','Shift End','Time In','Lunch Out','Lunch In','Merienda Out','Merienda In','Time Out','OT In','OT Out','OT Status','Late (mins)','Undertime (mins)','Offset Applied (mins)','Merienda Break (mins)','Merienda Over Limit (mins)']];
   var source=window._tlCombined&&window._tlCombined.length?window._tlCombined:allTimeLogs.map(r=>({r,status:'present'}));
   source.forEach(item=>{
     var r=item.r,status=item.status||'present';
     if(status!=='present'){
       var label=status==='leave'?('On Leave'+(r._leaveType?' ('+leaveTypeAbbr(r._leaveType)+')':'')+(r._leavePay?' - '+r._leavePay:'')):(status==='halfday-leave'?('Half Day Leave'+(r._leaveType?' ('+leaveTypeAbbr(r._leaveType)+')':'')+(r._leavePay?' - '+r._leavePay:'')):(status==='restday'?'Rest Day':(status==='holiday'?('Holiday'+(r._holidayName?' ('+r._holidayName+')':'')):'Absent')));
-      rows.push([r.emp_name,r.log_date,label,'','','','','','','','','','','','','','']);
+      rows.push([r.emp_name,r.log_date,label,'','','','','','','','','','','','','','','','','']);
       return;
     }
     var shift=overrideShift||getEmpShift(r.employee_id||r.emp_id,r.log_date);
@@ -5349,7 +5379,7 @@ function exportTimeLogsCSV(){
       underMin-=fromUnder;offsetMin-=fromUnder;offsetApplied+=fromUnder;
     }
     var mb=merBreakInfo(r);
-    rows.push([r.emp_name+(r._halfDayLeave?' (Half Day Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+(r._leavePay?' - '+r._leavePay:'')+')':''),r.log_date,'Present',shift.name,shift.start,shift.end,r.time_in||'',r.lunch_out||'',r.lunch_in||'',r.merienda_out||'',r.merienda_in||'',r.time_out||'',lateMin,underMin,offsetApplied,mb?mb.mins:'',mb?mb.over:'']);
+    rows.push([r.emp_name+(r._halfDayLeave?' (Half Day Leave'+(r._leaveType?' — '+leaveTypeAbbr(r._leaveType):'')+(r._leavePay?' - '+r._leavePay:'')+')':''),r.log_date,'Present',shift.name,shift.start,shift.end,r.time_in||'',r.lunch_out||'',r.lunch_in||'',r.merienda_out||'',r.merienda_in||'',r.time_out||'',r.ot_in||'',r.ot_out||'',r.ot_in?(r.ot_status||'Pending'):'',lateMin,underMin,offsetApplied,mb?mb.mins:'',mb?mb.over:'']);
   });
   downloadCSV('HMB_TimeLogs_'+new Date().toISOString().slice(0,10)+'.csv',rows);
 }
@@ -7092,7 +7122,7 @@ window.addEventListener('DOMContentLoaded',async function(){
 });
 </script>
 <script>
-// Soft Green look on by default; the 🎨 button in the top bar switches to the classic look (remembered in this browser).
+// Classic look by default; the 🎨 button in the top bar switches to the optional Soft green look (remembered in this browser).
 (function(){
   function greet(on){
     var t=document.querySelector('#sec-dashboard .page-title');if(!t)return;
@@ -7109,7 +7139,7 @@ window.addEventListener('DOMContentLoaded',async function(){
     try{localStorage.setItem('hmbAdminTheme',on?'green':'classic');}catch(e){}
     apply(on);
   };
-  var on=true;try{on=localStorage.getItem('hmbAdminTheme')!=='classic';}catch(e){}
+  var on=false;try{on=localStorage.getItem('hmbAdminTheme')==='green';}catch(e){}   // classic look unless someone chose Soft green
   apply(on);
 })();
 </script>
@@ -7963,7 +7993,7 @@ async function bkNow(){
      • any write that still slipped through is stopped before it is sent, with a clear message.
    RO_WRITERS is generated by analysing this page's own code: every function that makes a
    POST/PUT/PATCH/DELETE request, plus every function that calls one. */
-var RO_WRITERS = new Set(["addDisc", "addEmp", "addPerf", "addShift", "addSubordinate", "annDelete", "annDeleteAtt", "annSave", "annToggleVisibility", "applChangeStatus", "applDeleteRow", "applSupabaseDelete", "applSupabasePatch", "applyImportedPayroll", "approveEvr", "assignShift", "assignShiftDayOverride", "bkNow", "clearSig", "createUser", "deactivateEmp", "deleteChecklistForEmployee", "deleteDisc", "deleteEvrSubmission", "deleteHoliday", "deleteLeave", "deleteOffset", "deletePayrollEmp", "deletePayrollPeriod", "deletePerf", "deleteShift", "deleteUser", "doLogout", "genBirthdays", "genEarlyBird", "importCommissionExcel", "importData", "loadSigFile", "mgmtApproveAllSlips", "mgmtApproveOnly", "mgmtSendCommission", "mgmtSendOne", "mgmtUpdateLeave", "reactivateEmp", "rejectEvr", "removeEmp", "removeShiftAssign", "removeShiftDayOverride", "removeSubordinate", "resetPassword", "resolveDisc", "saveBenefitType", "saveCommissionWeek", "saveCommissions", "saveEditEmp", "saveEditTimeLog", "saveEmail", "saveHolidayForm", "saveHolidays", "saveLeaveForm", "saveLocPolicy", "saveOfficeLocation", "saveOffsetForm", "saveOffsets", "savePayrollAtt", "saveSetup", "sendAll", "sendAllWeeklyCommissions", "sendCommission", "sendOne", "sendWeeklyCommission", "setAdminPermission", "startChecklist", "switchTeamRole", "tmAddEmpSubmit", "tmCellChange", "tmColsSave", "tmCreate", "tmFlush", "tmImportApply", "tmOpenSend", "tmPaste", "tmQueueSave", "tmRemoveRow", "tmSendRow", "tmSendRun", "tmSendSingle", "toggleBenefitTypeStatus", "toggleChecklistItem", "updateLeaveStatus"]);
+var RO_WRITERS = new Set(["addDisc", "addEmp", "addPerf", "addShift", "addSubordinate", "annDelete", "annDeleteAtt", "annSave", "annToggleVisibility", "applChangeStatus", "applDeleteRow", "applSupabaseDelete", "applSupabasePatch", "applyImportedPayroll", "approveEvr", "assignShift", "assignShiftDayOverride", "bkNow", "clearSig", "createUser", "deactivateEmp", "decideOvertime", "deleteChecklistForEmployee", "deleteDisc", "deleteEvrSubmission", "deleteHoliday", "deleteLeave", "deleteOffset", "deletePayrollEmp", "deletePayrollPeriod", "deletePerf", "deleteShift", "deleteUser", "doLogout", "genBirthdays", "genEarlyBird", "importCommissionExcel", "importData", "loadSigFile", "mgmtApproveAllSlips", "mgmtApproveOnly", "mgmtSendCommission", "mgmtSendOne", "mgmtUpdateLeave", "reactivateEmp", "rejectEvr", "removeEmp", "removeShiftAssign", "removeShiftDayOverride", "removeSubordinate", "resetPassword", "resolveDisc", "saveBenefitType", "saveCommissionWeek", "saveCommissions", "saveEditEmp", "saveEditTimeLog", "saveEmail", "saveHolidayForm", "saveHolidays", "saveLeaveForm", "saveLocPolicy", "saveOfficeLocation", "saveOffsetForm", "saveOffsets", "savePayrollAtt", "saveSetup", "sendAll", "sendAllWeeklyCommissions", "sendCommission", "sendOne", "sendWeeklyCommission", "setAdminPermission", "startChecklist", "switchTeamRole", "tmAddEmpSubmit", "tmCellChange", "tmColsSave", "tmCreate", "tmFlush", "tmImportApply", "tmOpenSend", "tmPaste", "tmQueueSave", "tmRemoveRow", "tmSendRow", "tmSendRun", "tmSendSingle", "toggleBenefitTypeStatus", "toggleChecklistItem", "updateLeaveStatus"]);
 // Start an edit but don't write by themselves (they just load a form), or import a file:
 var RO_HIDE_EXTRA = new Set(['tmOpenSend','tmSendSingle','tmOpenCreate','tmOpenColumns','tmOpenAddEmp','tmImportFile','annEdit','annCancelEdit','editHoliday','cancelHolidayEdit','editLeave','cancelLeaveEdit','editOffset','cancelOffsetEdit','importPayrollExcel']);
 // Open a detail pop-up that is still worth viewing: kept, relabelled "View", fields locked.

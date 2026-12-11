@@ -70,7 +70,7 @@ const LABELS = {
   'POST /api/employees': 'Employee created', 'PUT /api/employees/:id': 'Employee profile saved', 'DELETE /api/employees/:id': 'Employee deleted',
   'POST /api/employees/:id/deactivate': 'Employee deactivated / reactivated', 'PUT /api/employees/:id/location-policy': 'Employee location policy changed',
   'POST /api/leave/file': 'Leave filed (by employee)', 'POST /api/leave': 'Leave filed (by admin/HR)', 'PUT /api/leave/:id': 'Leave updated / reviewed', 'DELETE /api/leave/:id': 'Leave deleted',
-  'PUT /api/my/leaves/:id': 'Leave reviewed by supervisor', 'DELETE /api/leave/mine/:id': 'Leave cancelled by employee',
+  'PUT /api/my/leaves/:id': 'Leave reviewed by supervisor', 'PUT /api/my/overtime/:id': 'Overtime reviewed', 'POST /api/timelogs/ot-request': 'Overtime requested', 'DELETE /api/leave/mine/:id': 'Leave cancelled by employee',
   'POST /api/leave-credits': 'Leave credit added', 'POST /api/leave-credits/:id/void': 'Leave credit voided',
   'POST /api/attendance': 'Payroll saved', 'POST /api/payslips': 'Payslip sent', 'POST /api/payslip-approvals': 'Payslip approval recorded', 'DELETE /api/payslip-approvals/:period': 'Payslip approval removed',
   'POST /api/timelogs': 'Time log punch filed by admin/HR', 'PATCH /api/timelogs/:id': 'Time log edited',
@@ -104,7 +104,7 @@ function labelFor(method, route) {
 }
 // Clock punches are ordinary frequent data (the time log itself is the record), so they are not audited one by one.
 const SKIP = new Set(['POST /api/timelogs/timein', 'POST /api/timelogs/lunch-out', 'POST /api/timelogs/lunch-in', 'POST /api/timelogs/merienda-out',
-  'POST /api/timelogs/merienda-in', 'POST /api/timelogs/timeout', 'POST /api/login']);   // login is recorded explicitly (success AND failure)
+  'POST /api/timelogs/merienda-in', 'POST /api/timelogs/timeout', 'POST /api/timelogs/ot-in', 'POST /api/timelogs/ot-out', 'POST /api/login']);   // login is recorded explicitly (success AND failure)
 
 // ── hash chain ───────────────────────────────────────────────────────────────────────────────
 const FIELDS = ['at', 'request_id', 'actor_id', 'actor_name', 'actor_role', 'ip', 'method', 'route', 'category', 'action', 'result', 'status',
@@ -2001,6 +2001,11 @@ try { db.exec(`ALTER TABLE time_logs ADD COLUMN lunch_in_lat REAL`); } catch(e) 
 try { db.exec(`ALTER TABLE time_logs ADD COLUMN lunch_in_lng REAL`); } catch(e) {}
 try { db.exec(`ALTER TABLE time_logs ADD COLUMN merienda_out_lat REAL`); } catch(e) {}
 try { db.exec(`ALTER TABLE time_logs ADD COLUMN merienda_out_lng REAL`); } catch(e) {}
+// Overtime punches (after the regular Time Out) and the supervisor's decision on them.
+for (const col of ['ot_in TEXT', 'ot_out TEXT', 'ot_in_lat REAL', 'ot_in_lng REAL', 'ot_out_lat REAL', 'ot_out_lng REAL',
+                   'ot_status TEXT', 'ot_decided_by TEXT', 'ot_decided_at TEXT', 'ot_remarks TEXT', 'ot_reason TEXT', 'ot_requested_at TEXT']) {
+  try { db.exec('ALTER TABLE time_logs ADD COLUMN ' + col); } catch (e) { /* already there */ }
+}
 try { db.exec(`ALTER TABLE time_logs ADD COLUMN merienda_in_lat REAL`); } catch(e) {}
 try { db.exec(`ALTER TABLE time_logs ADD COLUMN merienda_in_lng REAL`); } catch(e) {}
 
@@ -2077,6 +2082,7 @@ app.patch('/api/timelogs/:id', requireAdminOrHrIntern, (req, res) => {
   const { time_in = null, lunch_out = null, lunch_in = null, merienda_out = null, merienda_in = null, time_out = null } = req.body;
   db.prepare('UPDATE time_logs SET time_in=?, lunch_out=?, lunch_in=?, merienda_out=?, merienda_in=?, time_out=? WHERE id=?')
     .run(time_in, lunch_out, lunch_in, merienda_out, merienda_in, time_out, req.params.id);
+  applyOtEdit(req.params.id, req.body);
   res.json({ success: true });
 });
 
@@ -2095,10 +2101,12 @@ app.post('/api/timelogs', requireAdminOrHrIntern, (req, res) => {
   if (existing) {
     db.prepare('UPDATE time_logs SET time_in=?, lunch_out=?, lunch_in=?, merienda_out=?, merienda_in=?, time_out=? WHERE id=?')
       .run(time_in, lunch_out, lunch_in, merienda_out, merienda_in, time_out, existing.id);
+    applyOtEdit(existing.id, req.body);
     return res.json({ success: true, id: existing.id });
   }
   const info = db.prepare('INSERT INTO time_logs (employee_id, log_date, time_in, lunch_out, lunch_in, merienda_out, merienda_in, time_out) VALUES (?,?,?,?,?,?,?,?)')
     .run(employee_id, log_date, time_in, lunch_out, lunch_in, merienda_out, merienda_in, time_out);
+  applyOtEdit(info.lastInsertRowid, req.body);
   res.json({ success: true, id: info.lastInsertRowid });
 });
 
@@ -2114,6 +2122,125 @@ function getTodayRow(empId) {
 function nowPH() {
   return new Date().toLocaleTimeString('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
 }
+
+
+// ─── OVERTIME ─────────────────────────────────────────────────────────────────
+// The employee files an OT request on the day, only between 7:00 AM and 3:30 PM (before the OT is worked). Once a request exists
+// they can punch OT In / OT Out after the regular Time Out. The supervisor (or an admin) can approve or deny at any time;
+// only Approved OT counts.
+const OT_REQ_FROM_MIN = 7 * 60, OT_REQ_TO_MIN = 15 * 60 + 30;
+function yesterdayPH() { return new Date(Date.now() + 8 * 3600e3 - 86400e3).toISOString().slice(0, 10); }
+function clockToMin(str) {                       // '05:32:00 PM' → minutes since midnight
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i.exec(String(str || '').trim());
+  if (!m) return null;
+  let h = +m[1]; const ap = (m[3] || '').toUpperCase();
+  if (ap === 'PM' && h < 12) h += 12; if (ap === 'AM' && h === 12) h = 0;
+  return h * 60 + (+m[2]);
+}
+function otMinutes(inStr, outStr) {              // overtime past midnight counts as the next day
+  const a = clockToMin(inStr), b = clockToMin(outStr);
+  if (a == null || b == null) return null;
+  return b >= a ? b - a : b + 1440 - a;
+}
+// Admin / HR edits of a time log: OT times are only touched when the request carries them. Changing the times of an
+// already-decided OT puts it back to Pending so the supervisor sees the corrected hours.
+function applyOtEdit(id, body) {
+  const has = (k) => body && Object.prototype.hasOwnProperty.call(body, k);
+  if (!has('ot_in') && !has('ot_out')) return;
+  const row = db.prepare('SELECT * FROM time_logs WHERE id=?').get(id);
+  if (!row) return;
+  const nz = (v) => (v === undefined || v === null || String(v).trim() === '') ? null : String(v).trim();
+  const oi = has('ot_in') ? nz(body.ot_in) : row.ot_in, oo = has('ot_out') ? nz(body.ot_out) : row.ot_out;
+  if (!oi && !oo) {                     // times cleared: drop the punches but keep a filed request (status / reason) as it is
+    if (row.ot_in || row.ot_out) db.prepare('UPDATE time_logs SET ot_in=NULL, ot_out=NULL, ot_in_lat=NULL, ot_in_lng=NULL, ot_out_lat=NULL, ot_out_lng=NULL WHERE id=?').run(id);
+    return;
+  }
+  const changed = clockToMin(oi) !== clockToMin(row.ot_in) || clockToMin(oo) !== clockToMin(row.ot_out);
+  if (changed || !row.ot_status) {
+    db.prepare("UPDATE time_logs SET ot_in=?, ot_out=?, ot_status='Pending', ot_decided_by=NULL, ot_decided_at=NULL, ot_remarks=NULL WHERE id=?").run(oi, oo, id);
+  }
+}
+app.post('/api/timelogs/ot-request', requireAuth, (req, res) => {
+  const empId = req.session.user.employee_id;
+  if (!empId) return res.json({ success: false, error: 'No employee linked to account' });
+  const nowMin = clockToMin(nowPH());
+  if (nowMin == null || nowMin < OT_REQ_FROM_MIN || nowMin > OT_REQ_TO_MIN) return res.json({ success: false, error: 'Overtime can only be requested between 7:00 AM and 3:30 PM.' });
+  const { row } = getTodayRow(empId);
+  if (!row || !row.time_in) return res.json({ success: false, error: 'Time in first, then request overtime.' });
+  if (row.ot_status) return res.json({ success: false, error: 'You already requested overtime today (' + row.ot_status + ').' });
+  const reason = String((req.body || {}).reason || '').trim().slice(0, 300);
+  if (!reason) return res.json({ success: false, error: 'Please enter the reason for the overtime.' });
+  const now = nowPH();
+  db.prepare("UPDATE time_logs SET ot_status='Pending', ot_reason=?, ot_requested_at=? WHERE id=?").run(reason, now, row.id);
+  const emp = db.prepare('SELECT name, pos, dept FROM employees WHERE id=?').get(empId);
+  broadcastPunch({ type: 'punch', event: 'ot-request', employeeId: empId, empName: emp ? emp.name : '', empPos: emp ? emp.pos : '', empDept: emp ? emp.dept : '', time: now, logDate: todayPH() });
+  audit.note({ employeeId: empId, summary: 'Overtime requested for ' + todayPH() + ': ' + reason, details: { timeLogId: row.id, reason } });
+  res.json({ success: true, time: now });
+});
+app.post('/api/timelogs/ot-in', requireAuth, (req, res) => {
+  const empId = req.session.user.employee_id;
+  if (!empId) return res.json({ success: false, error: 'No employee linked to account' });
+  const { row } = getTodayRow(empId);
+  if (!row || !row.time_in || !row.time_out) return res.json({ success: false, error: 'Time out of your regular shift first, then punch OT In.' });
+  if (!row.ot_status) return res.json({ success: false, error: 'File an overtime request first (allowed 7:00 AM to 3:30 PM).' });
+  if (row.ot_status === 'Denied') return res.json({ success: false, error: 'Your overtime request was denied.' });
+  if (row.ot_in) return res.json({ success: false, error: 'OT In already recorded for today.' });
+  const now = nowPH();
+  const { lat = null, lng = null } = req.body;
+  db.prepare("UPDATE time_logs SET ot_in=?, ot_in_lat=?, ot_in_lng=? WHERE id=?").run(now, lat, lng, row.id);
+  const emp = db.prepare('SELECT name, pos, dept FROM employees WHERE id=?').get(empId);
+  broadcastPunch({ type: 'punch', event: 'ot-in', employeeId: empId, empName: emp ? emp.name : '', empPos: emp ? emp.pos : '', empDept: emp ? emp.dept : '', time: now, logDate: todayPH(), lat, lng });
+  res.json({ success: true, time: now });
+});
+app.post('/api/timelogs/ot-out', requireAuth, (req, res) => {
+  const empId = req.session.user.employee_id;
+  if (!empId) return res.json({ success: false, error: 'No employee linked to account' });
+  // The open OT may have started yesterday evening and run past midnight, so look it up by itself, not via today's row.
+  const row = db.prepare('SELECT * FROM time_logs WHERE employee_id=? AND ot_in IS NOT NULL AND ot_out IS NULL ORDER BY id DESC LIMIT 1').get(empId);
+  if (!row) return res.json({ success: false, error: 'No OT In recorded yet.' });
+  if (row.log_date !== todayPH() && row.log_date !== yesterdayPH()) return res.json({ success: false, error: 'That OT In is from an earlier day. Please ask HR to correct it.' });
+  const now = nowPH();
+  const { lat = null, lng = null } = req.body;
+  db.prepare("UPDATE time_logs SET ot_out=?, ot_out_lat=?, ot_out_lng=? WHERE id=?").run(now, lat, lng, row.id);
+  const emp = db.prepare('SELECT name, pos, dept FROM employees WHERE id=?').get(empId);
+  broadcastPunch({ type: 'punch', event: 'ot-out', employeeId: empId, empName: emp ? emp.name : '', empPos: emp ? emp.pos : '', empDept: emp ? emp.dept : '', time: now, logDate: row.log_date, lat, lng });
+  res.json({ success: true, time: now, minutes: otMinutes(row.ot_in, now) });
+});
+// Supervisor (own team) / admin (everyone): the OT list, newest first
+app.get('/api/my/overtime', requireAdminOrSupervisor, (req, res) => {
+  let empIds;
+  if (isAdminRole(req.session.user.role)) empIds = db.prepare('SELECT id FROM employees WHERE active=1').all().map(e => e.id);
+  else empIds = db.prepare('SELECT employee_id FROM supervisor_subordinates WHERE supervisor_user_id=?').all(req.session.user.id).map(r => r.employee_id);
+  if (!empIds.length) return res.json([]);
+  const ph = empIds.map(() => '?').join(','), today = todayPH(), admin = isAdminRole(req.session.user.role);
+  const rows = db.prepare(`SELECT t.*, e.name AS emp_name, e.pos AS emp_pos, e.dept AS emp_dept FROM time_logs t JOIN employees e ON t.employee_id=e.id
+                           WHERE t.employee_id IN (${ph}) AND (t.ot_in IS NOT NULL OR t.ot_status IS NOT NULL) ORDER BY t.log_date DESC, t.id DESC LIMIT 300`).all(...empIds);
+  res.json(rows.map(r => ({
+    id: r.id, empId: r.employee_id, empName: r.emp_name, empPos: r.emp_pos || '', empDept: r.emp_dept || '',
+    date: r.log_date, otIn: r.ot_in || null, otOut: r.ot_out || null, minutes: r.ot_out ? otMinutes(r.ot_in, r.ot_out) : null,
+    status: r.ot_status || 'Pending', decidedBy: r.ot_decided_by || null, decidedAt: r.ot_decided_at || null, remarks: r.ot_remarks || '',
+    reason: r.ot_reason || '', requestedAt: r.ot_requested_at || null,
+    canDecide: true   // approval is allowed at any time
+  })));
+});
+app.put('/api/my/overtime/:id', requireAdminOrSupervisor, (req, res) => {
+  const { status, remarks } = req.body || {};
+  if (!['Approved', 'Denied'].includes(status)) return res.json({ success: false, error: 'Invalid status' });
+  const rec = db.prepare('SELECT * FROM time_logs WHERE id=?').get(req.params.id);
+  if (!rec || !rec.ot_status) return res.json({ success: false, error: 'Overtime request not found' });
+  const admin = isAdminRole(req.session.user.role);
+  if (!admin) {
+    const isSub = db.prepare('SELECT id FROM supervisor_subordinates WHERE supervisor_user_id=? AND employee_id=?').get(req.session.user.id, rec.employee_id);
+    if (!isSub) return res.status(403).json({ success: false, error: 'Not your subordinate' });
+  }
+  const before = rec.ot_status || 'Pending';
+  const by = req.session.user.name || req.session.user.username || ('user ' + req.session.user.id);
+  db.prepare("UPDATE time_logs SET ot_status=?, ot_decided_by=?, ot_decided_at=datetime('now'), ot_remarks=? WHERE id=?")
+    .run(status, by, String(remarks || '').slice(0, 300), rec.id);
+  audit.note({ employeeId: rec.employee_id, summary: 'Overtime ' + rec.log_date + (rec.ot_out ? ' (' + otMinutes(rec.ot_in, rec.ot_out) + ' min)' : '') + ': ' + before + ' → ' + status,
+    details: { timeLogId: rec.id, date: rec.log_date, otIn: rec.ot_in, otOut: rec.ot_out, from: before, to: status } });
+  res.json({ success: true });
+});
 
 // TIME IN — always creates a new row for the day
 app.post('/api/timelogs/timein', requireAuth, (req, res) => {
@@ -2217,18 +2344,24 @@ app.post('/api/timelogs/timeout', requireAuth, (req, res) => {
 // STATUS — returns full punch state for today
 app.get('/api/timelogs/status', requireAuth, (req, res) => {
   const empId = req.session.user.employee_id;
-  if (!empId) return res.json({ timeIn: null, lunchOut: null, lunchIn: null, meriendaOut: null, meriendaIn: null, timeOut: null });
+  const blank = { timeIn: null, lunchOut: null, lunchIn: null, meriendaOut: null, meriendaIn: null, timeOut: null, otIn: null, otOut: null, otStatus: null, otReason: '' };
+  if (!empId) return res.json(blank);
   const today = todayPH();
   // Get the LATEST row for today
   const row = db.prepare('SELECT * FROM time_logs WHERE employee_id=? AND log_date=? ORDER BY id DESC LIMIT 1').get(empId, today);
-  if (!row) return res.json({ timeIn: null, lunchOut: null, lunchIn: null, meriendaOut: null, meriendaIn: null, timeOut: null });
+  // An OT that began yesterday evening and is still open (past midnight) is shown as today's OT
+  const ot = (row && (row.ot_in || row.ot_status)) ? row
+    : db.prepare('SELECT * FROM time_logs WHERE employee_id=? AND log_date=? AND ot_in IS NOT NULL AND ot_out IS NULL ORDER BY id DESC LIMIT 1').get(empId, yesterdayPH());
+  const nowM = clockToMin(nowPH()), otPart = { otCanRequest: nowM != null && nowM >= OT_REQ_FROM_MIN && nowM <= OT_REQ_TO_MIN, otIn: ot ? ot.ot_in : null, otOut: ot ? ot.ot_out || null : null, otStatus: ot ? ot.ot_status || (ot.ot_in ? 'Pending' : null) : null, otReason: ot ? ot.ot_reason || '' : '' };
+  if (!row) return res.json({ ...blank, ...otPart });
   res.json({
     timeIn:      row.time_in      || null,
     lunchOut:    row.lunch_out    || null,
     lunchIn:     row.lunch_in     || null,
     meriendaOut: row.merienda_out || null,
     meriendaIn:  row.merienda_in  || null,
-    timeOut:     row.time_out     || null
+    timeOut:     row.time_out     || null,
+    ...otPart
   });
 });
 
